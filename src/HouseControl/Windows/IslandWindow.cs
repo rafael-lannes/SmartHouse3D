@@ -54,6 +54,7 @@ internal sealed class IslandWindow : OverlayWindow
         ["notchHeight"] = 30,
         ["hasNotch"] = false,
         ["rest"] = _settings.IslandRest,
+        ["align"] = _settings.IslandAlign,
         ["peek"] = _settings.IslandPeek,
         ["opacity"] = _settings.IslandOpacity,
         ["expanded"] = Environment.GetEnvironmentVariable("HOUSE_ISLAND_EXPANDED") is { Length: > 0 },
@@ -98,16 +99,33 @@ internal sealed class IslandWindow : OverlayWindow
     private Placement.Screen ChosenScreen() =>
         Placement.All.FirstOrDefault(s => s.Device == _settings.IslandDisplay) is { Handle: not 0 } chosen ? chosen : Placement.Primary;
 
-    /// <summary>Pins the window to the top centre of its display (below a taskbar that is up there).</summary>
+    /// <summary>Pins the window to the top left, centre or right of its display (below a taskbar that is up there).</summary>
     public void Place()
     {
         _screen = ChosenScreen();
         var s = _screen.Scale;
         int Px(double dip) => (int)Math.Round(dip * s);
         var top = Placement.TaskbarEdge(_screen) == Placement.Edge.Top ? _screen.Work.Top : _screen.Bounds.Top;
-        var center = _screen.Bounds.Left + _screen.Bounds.Width / 2;
-        SetBounds(new Rectangle(center - Px(CanvasWidth) / 2, top, Px(CanvasWidth), Px(CanvasHeight)));
-        _tab = new Rectangle(center - Px(TabWidth) / 2, top, Px(TabWidth), Px(Math.Max(TabHeight, 6)));
+        var margin = Px(16);
+        var canvasW = Px(CanvasWidth);
+        var tabW = Px(TabWidth);
+        var tabH = Px(Math.Max(TabHeight, 6));
+        switch (_settings.IslandAlign)
+        {
+            case "left":
+                SetBounds(new Rectangle(_screen.Bounds.Left, top, canvasW, Px(CanvasHeight)));
+                _tab = new Rectangle(_screen.Bounds.Left + margin, top, tabW, tabH);
+                break;
+            case "right":
+                SetBounds(new Rectangle(_screen.Bounds.Right - canvasW, top, canvasW, Px(CanvasHeight)));
+                _tab = new Rectangle(_screen.Bounds.Right - margin - tabW, top, tabW, tabH);
+                break;
+            default:
+                var center = _screen.Bounds.Left + _screen.Bounds.Width / 2;
+                SetBounds(new Rectangle(center - canvasW / 2, top, canvasW, Px(CanvasHeight)));
+                _tab = new Rectangle(center - tabW / 2, top, tabW, tabH);
+                break;
+        }
     }
 
     protected override void OnDpiChanged() => Place();
@@ -122,16 +140,26 @@ internal sealed class IslandWindow : OverlayWindow
         TimeSpan dwell;
         if (IsExpanded)
         {
-            var open = new Rectangle(_tab.Left + _tab.Width / 2 - Px(OpenWidth) / 2 - Px(14), _tab.Top,
-                Px(OpenWidth + 28), Px(30 + OpenHeight + 18));
+            var openLeft = _settings.IslandAlign switch
+            {
+                "left" => _tab.Left - Px(14),
+                "right" => _tab.Right - Px(OpenWidth) - Px(14),
+                _ => _tab.Left + _tab.Width / 2 - Px(OpenWidth) / 2 - Px(14),
+            };
+            var open = new Rectangle(openLeft, _tab.Top, Px(OpenWidth + 28), Px(30 + OpenHeight + 18));
             inside = open.Contains(p.X, p.Y);
             dwell = TimeSpan.FromMilliseconds(320);
             Track(!inside, dwell, () => SetExpanded(false));
         }
         else
         {
-            // The tab and its ears; a pointer pushed against the top edge counts a little wider.
-            var zone = Rectangle.Inflate(_tab, Px(Ear), 0);
+            // The tab and its ears; when left/right aligned the ears extend inward from the anchor edge.
+            var zone = _settings.IslandAlign switch
+            {
+                "left" => new Rectangle(_tab.Left - Px(12), _tab.Top, _tab.Width + Px(Ear * 2 + 12), _tab.Height),
+                "right" => new Rectangle(_tab.Right - _tab.Width - Px(Ear * 2), _tab.Top, _tab.Width + Px(Ear * 2 + 12), _tab.Height),
+                _ => Rectangle.Inflate(_tab, Px(Ear), 0),
+            };
             zone.Height = Math.Max(zone.Height, Px(8));
             inside = zone.Contains(p.X, p.Y);
             dwell = TimeSpan.FromMilliseconds(Math.Clamp(_settings.IslandDelay, 40, 1500));

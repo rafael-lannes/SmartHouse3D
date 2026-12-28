@@ -135,44 +135,45 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
         DestroyHandle();
     }
 
-    /// <summary>Draws the house for the current taskbar theme at the size the notification area uses.</summary>
+    /// <summary>Draws the SmartHouse3D app icon for the notification area, with active glow and badge.</summary>
     internal static IntPtr Draw(int lightsOn, bool acOn, bool badge, bool agent, uint dpi)
     {
         var size = GetSystemMetricsForDpi(SM_CXSMICON, dpi);
         var light = SystemUsesLightTheme;
-        var ink = light ? Color.FromArgb(28, 28, 30) : Color.FromArgb(245, 247, 250);
-        var warm = Color.FromArgb(255, 180, 107);
         using var bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bmp))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             var u = size / 16f;
             var on = lightsOn > 0 || acOn;
-            // Roof and walls on a 16-unit grid.
-            using var house = new GraphicsPath();
-            house.AddLines(new[]
+
+            // Draw the SmartHouse3D icon from the embedded .ico resource at full crispness.
+            using (var srcBmp = AppIcon.Large.ToBitmap())
             {
-                new PointF(8 * u, 1.6f * u), new PointF(15 * u, 7.6f * u), new PointF(13 * u, 7.6f * u),
-                new PointF(13 * u, 14.4f * u), new PointF(3 * u, 14.4f * u), new PointF(3 * u, 7.6f * u),
-                new PointF(1 * u, 7.6f * u),
-            });
-            house.CloseFigure();
-            if (on)
-            {
-                using var glow = new SolidBrush(warm);
-                g.FillPath(glow, house);
-                using var door = new SolidBrush(Color.FromArgb(120, 62, 22));
-                g.FillRectangle(door, 6.6f * u, 9.6f * u, 2.8f * u, 4.8f * u);
+                if (on)
+                {
+                    g.DrawImage(srcBmp, 0, 0, size, size);
+                }
+                else
+                {
+                    using var attrs = new System.Drawing.Imaging.ImageAttributes();
+                    var matrix = new System.Drawing.Imaging.ColorMatrix { Matrix33 = 0.78f };
+                    attrs.SetColorMatrix(matrix);
+                    g.DrawImage(srcBmp, new Rectangle(0, 0, size, size), 0, 0, srcBmp.Width, srcBmp.Height, GraphicsUnit.Pixel, attrs);
+                }
             }
-            else
+
+            if (on && !(badge && lightsOn > 0))
             {
-                using var pen = new Pen(ink, Math.Max(1f, 1.35f * u)) { LineJoin = LineJoin.Round };
-                g.DrawPath(pen, house);
+                // Subtle warm/cyan active indicator dot when AC or lights are on without count badge.
+                using var dot = new SolidBrush(lightsOn > 0 ? Color.FromArgb(255, 195, 110) : Color.FromArgb(95, 220, 255));
+                g.FillEllipse(dot, size - 5.2f * u, size - 5.2f * u, 4.4f * u, 4.4f * u);
             }
             if (agent)
             {
-                // AI Access is live: a small sparkle on the roof's right.
+                // AI Access is live: a small sparkle on the top-right.
                 using var spark = new SolidBrush(Color.FromArgb(195, 178, 255));
                 g.FillEllipse(spark, 12.2f * u, 0.4f * u, 3.4f * u, 3.4f * u);
             }

@@ -46,7 +46,7 @@ export async function bootIsland(root, { desk = false } = {}) {
   const earLeft = h('div.ear.left');
   const earRight = h('div.ear.right');
   const canvas = h('canvas', { tabindex: -1 });
-  const title = h('div.isle-title', h('span.isle-badge', icon('home', 14)), h('b', config.name));
+  const title = h('div.isle-title', h('span.isle-badge', h('img', { src: './icon.png', alt: '', style: { width: '16px', height: '16px', borderRadius: '4px', display: 'block' } })), h('b', config.name));
   const status = h('div.isle-status');
   const power = h('button.isle-power', { 'aria-label': 'Everything on / off', onclick: toggleEverything }, icon('power', 15, 2.4));
   const scenes = h('div.isle-scenes');
@@ -62,6 +62,8 @@ export async function bootIsland(root, { desk = false } = {}) {
   isle.classList.toggle('slim', (boot.rest || query.get('rest')) === 'slim');
   // The desktop widget: the open island as a card that stays open, moved by its title.
   isle.classList.toggle('desk', desk);
+  const align = !desk ? (boot.align || query.get('align') || 'center') : 'center';
+  if (align === 'left' || align === 'right') isle.classList.add(`align-${align}`);
   const peeks = boot.peek !== false;
   isle.style.setProperty('--notch-w', `${notch.w}px`);
   isle.style.setProperty('--notch-h', `${notch.h}px`);
@@ -278,7 +280,10 @@ export async function bootIsland(root, { desk = false } = {}) {
     return NAVY.clone().lerp(sum, clamp(weight / 3, 0.35, 0.9));
   }
 
-  const plainEar = (iconName, text, color) => [h('span.ear-icon', { vars: { '--c': color } }, icon(iconName, 14, 2.2)), text != null ? h('span.ear-text', text) : null];
+  const plainEar = (iconName, text, color) => [
+    h('span.ear-icon', { vars: { '--c': color } }, icon(iconName, 14, 2.2)),
+    text != null ? h('span.ear-text', text) : null,
+  ].filter(Boolean);
 
   let peek = null; // { left: [...nodes], right: text } while something is being announced
 

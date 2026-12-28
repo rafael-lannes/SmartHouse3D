@@ -69,7 +69,7 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
     h('div.stage', canvas),
     h('div.tint'),
     h('header.top',
-      h('div.home', h('div.home-badge', icon('home', 17)),
+      h('div.home', h('div.home-badge', h('img', { src: './icon.png', alt: 'SmartHouse3D', style: { width: '100%', height: '100%', borderRadius: 'inherit', display: 'block', objectFit: 'cover' } })),
         h('div', h('div.home-name', config.name), homeSub)),
       aiBadge, gear, power),
     tooltip, panel, sheet, toastEl);

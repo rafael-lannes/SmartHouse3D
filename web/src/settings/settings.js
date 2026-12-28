@@ -36,7 +36,7 @@ export function bootSettings(root) {
   const content = h('main.s-content');
   const brandVersion = h('small');
   root.replaceChildren(h('div.s-app', h('aside.s-side',
-    h('div.s-brand', h('span.s-logo', icon('home', 18, 2)), h('div', h('b', 'SmartHouse3D'), brandVersion)),
+    h('div.s-brand', h('span.s-logo', h('img', { src: './icon.png', alt: 'SmartHouse3D' })), h('div', h('b', 'SmartHouse3D'), brandVersion)),
     nav), content));
 
   const set = (key, value) => {
@@ -69,10 +69,10 @@ export function bootSettings(root) {
     return h('div.s-toggle-wrap', h('span.s-toggle-text', on ? L('On', 'Ligado') : L('Off', 'Desligado')), el);
   }
 
-  function choice(value, options, onChange, label) {
+  function choice(value, options, onChange, label, allowReselect = false) {
     return h('div.s-segmented', { role: 'radiogroup', 'aria-label': label },
       options.map(([id, text]) => h(`button${id === value ? '.on' : ''}`, {
-        role: 'radio', 'aria-checked': String(id === value), onclick: () => id !== value && onChange(id),
+        role: 'radio', 'aria-checked': String(id === value), onclick: () => (allowReselect || id !== value) && onChange(id),
       }, text)));
   }
 
@@ -175,6 +175,14 @@ export function bootSettings(root) {
         toggle(on, (v) => set('islandEnabled', v), L('Show the island', 'Mostrar a ilha')))),
       h('div.s-dim', { class: on ? 's-dim' : 's-dim off' },
         group(
+          row('fit', L('Position', 'Posição'),
+            L('Place the island at the top-left, top-center, or top-right of the screen.',
+              'Posicione a ilha no canto superior esquerdo, centralizado ou superior direito.'),
+            choice(state.islandAlign || 'center', [
+              ['left', L('Top left', 'Sup. esq.')],
+              ['center', L('Centered', 'Centralizado')],
+              ['right', L('Top right', 'Sup. dir.')],
+            ], (v) => set('islandAlign', v), L('Position', 'Posição'))),
           row('fit', L('At rest', 'Em repouso'),
             L('A tab with how many lights are on, or only a thin line until the pointer comes.',
               'Uma aba indicando quantas luzes estão acesas, ou apenas uma linha fina até o mouse chegar.'),
@@ -228,7 +236,7 @@ export function bootSettings(root) {
             ['top-center', L('Top center', 'Sup. centro')],
             ['top-right', L('Top right', 'Sup. dir.')],
             ['center', L('Center', 'Centro')],
-          ], (v) => set('widgetAlign', v), L('Position', 'Posição'))),
+          ], (v) => set('widgetAlign', v), L('Position', 'Posição'), true)),
         row('shield', L('Lock its position', 'Travar posição'),
           L('It stays where it is, and its title no longer moves it.', 'Mantém o widget fixo sem mover ao arrastar o título.'),
           toggle(state.widgetLocked, (v) => set('widgetLocked', v), L('Lock its position', 'Travar posição'))),
@@ -343,7 +351,7 @@ export function bootSettings(root) {
 
   function about() {
     return [
-      h('div.s-about', h('span.s-logo.big', icon('home', 34, 1.8)),
+      h('div.s-about', h('span.s-logo.big', h('img', { src: './icon.png', alt: 'SmartHouse3D' })),
         h('div', h('h2', 'SmartHouse3D'), h('p', L(`Version ${state.version} for Windows`, `Versão ${state.version} para Windows`)),
           h('p.s-muted', L(
             'Control your smart home from a live 3D model in the Windows system tray — supporting Wi-Fi, IR/RF & DIY devices.',

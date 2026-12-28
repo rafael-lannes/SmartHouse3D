@@ -25,6 +25,8 @@ internal sealed class AppSettings
     public bool IslandHideInFullscreen { get; set; } = true;
     /// <summary>"compact" (as wide as what it shows), "medium" or "wide" (the width of a MacBook's notch).</summary>
     public string IslandWidth { get; set; } = "compact";
+    /// <summary>"left", "center", or "right" along the top edge of the display.</summary>
+    public string IslandAlign { get; set; } = "center";
     /// <summary>How opaque the tab's black is at rest and while peeking, in percent (20…100).</summary>
     public int IslandOpacity { get; set; } = 80;
     /// <summary>The display's device name ("\\.\DISPLAY2"); empty for the primary display.</summary>
@@ -75,6 +77,7 @@ internal sealed class AppSettings
         IslandHideInFullscreen = json.Bool("islandHideInFullscreen") ?? IslandHideInFullscreen;
         IslandDisplay = json.Str("islandDisplay") ?? "";
         IslandWidth = json.Str("islandWidth") is "medium" or "wide" ? json.Str("islandWidth")! : "compact";
+        IslandAlign = json.Str("islandAlign") is "left" or "right" ? json.Str("islandAlign")! : "center";
         IslandOpacity = Math.Clamp((int)(json.Num("islandOpacity") ?? IslandOpacity), 20, 100);
         WidgetEnabled = json.Bool("widgetEnabled") ?? WidgetEnabled;
         WidgetLocked = json.Bool("widgetLocked") ?? WidgetLocked;
@@ -98,6 +101,7 @@ internal sealed class AppSettings
             ["islandHideInFullscreen"] = IslandHideInFullscreen,
             ["islandDisplay"] = IslandDisplay,
             ["islandWidth"] = IslandWidth,
+            ["islandAlign"] = IslandAlign,
             ["islandOpacity"] = IslandOpacity,
             ["widgetEnabled"] = WidgetEnabled,
             ["widgetLocked"] = WidgetLocked,
@@ -133,6 +137,7 @@ internal sealed class AppSettings
             case "islandHideInFullscreen": IslandHideInFullscreen = B(); break;
             case "islandDisplay": IslandDisplay = value?.GetValue<string>() ?? ""; break;
             case "islandWidth": IslandWidth = value?.GetValue<string>() is "medium" or "wide" ? value.GetValue<string>() : "compact"; break;
+            case "islandAlign": IslandAlign = value?.GetValue<string>() is "left" or "right" ? value.GetValue<string>() : "center"; break;
             case "islandOpacity": IslandOpacity = Math.Clamp((int)value!.GetValue<double>(), 20, 100); break;
             case "widgetEnabled": WidgetEnabled = B(); break;
             case "widgetLocked": WidgetLocked = B(); break;

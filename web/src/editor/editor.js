@@ -99,7 +99,7 @@ export async function bootEditor(root) {
   if (isPhone) buildPhoneLayout();
   else root.replaceChildren(h('div.editor',
     h('header.bar',
-      h('div.bar-title', icon('home', 17), nameInput),
+      h('div.bar-title', h('img', { src: './icon.png', alt: 'SmartHouse3D', style: { width: '22px', height: '22px', borderRadius: '6px', flex: 'none' } }), nameInput),
       h('div.bar-actions',
         h('button.btn', { title: L('Undo (Ctrl+Z)', 'Desfazer (Ctrl+Z)'), onclick: () => stepHistory(undo, redo) }, L('Undo', 'Desfazer')),
         h('button.btn', { title: L('Redo (Ctrl+Y)', 'Refazer (Ctrl+Y)'), onclick: () => stepHistory(redo, undo) }, L('Redo', 'Refazer')),

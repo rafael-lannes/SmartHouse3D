@@ -11,9 +11,8 @@ html.mode-settings body { font-family: 'Segoe UI Variable Text', 'Segoe UI Varia
 .s-brand { display: flex; align-items: center; gap: 12px; padding: 6px 8px 10px; }
 .s-brand b { display: block; font-size: 14px; font-weight: 600; }
 .s-brand small { color: var(--muted); font-size: 12px; }
-.s-logo { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: #ffe3c2;
-  background: radial-gradient(70% 70% at 50% 40%, rgba(255, 180, 107, 0.55), transparent 75%), linear-gradient(160deg, #3a2a6e, #151a3d);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+.s-logo { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; overflow: hidden; }
+.s-logo img { width: 100%; height: 100%; display: block; object-fit: cover; }
 .s-logo.big { width: 68px; height: 68px; border-radius: 18px; }
 
 .s-nav { display: flex; flex-direction: column; gap: 2px; }

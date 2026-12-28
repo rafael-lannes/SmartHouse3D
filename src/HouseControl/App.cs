@@ -597,7 +597,7 @@ internal sealed partial class App : ApplicationContext
             case "islandEnabled":
                 if (IslandWanted) ShowIsland(); else _island?.Hide();
                 break;
-            case "islandRest" or "islandDisplay" or "islandPeek" or "islandWidth" or "islandOpacity":
+            case "islandRest" or "islandDisplay" or "islandPeek" or "islandWidth" or "islandAlign" or "islandOpacity":
                 if (_island != null)
                 {
                     _island.Place();

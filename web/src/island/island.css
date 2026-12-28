@@ -32,6 +32,14 @@ html.mode-island #app { display: block; padding: 0; height: 100%; }
 .isle[data-state='peek'] { --ear: 132px; --r: 16px; }
 .isle[data-state='expanded'] { --w: 664px; --h: calc(var(--notch-h) + 292px); --r: 34px; }
 
+.isle.align-left { justify-content: flex-start; padding-left: 16px; }
+.isle.align-left .isle-glow { left: 16px; margin-left: 0; transform-origin: 0 0; }
+.isle.align-left .isle-body { left: 0; margin-left: 0; }
+
+.isle.align-right { justify-content: flex-end; padding-right: 16px; }
+.isle.align-right .isle-glow { left: auto; right: 16px; margin-left: 0; transform-origin: 100% 0; }
+.isle.align-right .isle-body { left: auto; right: 0; margin-left: 0; }
+
 /* Only the size of one plain black box changes while the island moves; everything heavy
    (the glow, the model) keeps its size and fades, so no frame has to repaint much. */
 .isle-shape {
