@@ -98,7 +98,7 @@ internal sealed class DesktopWidget : OverlayWindow
         return name.ToString() is "Progman" or "WorkerW";
     }
 
-    /// <summary>Where it was left, if that is still on a screen; otherwise the top right of the primary display.</summary>
+    /// <summary>Where it was left, if that is still on a screen; otherwise the chosen alignment on the primary display.</summary>
     public void Place()
     {
         var saved = _settings.WidgetPosition;
@@ -108,9 +108,17 @@ internal sealed class DesktopWidget : OverlayWindow
         var size = new Size(Px(Width + 2 * Pad), Px(Height + 2 * Pad));
         var origin = saved is { } p && screen.Work.Contains(p)
             ? p
-            : new Point(screen.Work.Right - size.Width - Px(8), screen.Work.Top + Px(8));
+            : PresetOrigin(screen.Work, size, _settings.WidgetAlign, Px(8));
         SetBounds(new Rectangle(origin, size));
     }
+
+    private static Point PresetOrigin(Rectangle work, Size size, string align, int margin) => align switch
+    {
+        "top-left" => new Point(work.Left + margin, work.Top + margin),
+        "top-center" => new Point(work.Left + (work.Width - size.Width) / 2, work.Top + margin),
+        "center" => new Point(work.Left + (work.Width - size.Width) / 2, work.Top + (work.Height - size.Height) / 2),
+        _ => new Point(work.Right - size.Width - margin, work.Top + margin),
+    };
 
     public void ResetPosition()
     {

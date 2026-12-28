@@ -212,6 +212,7 @@ export function bootSettings(root) {
 
   function widget() {
     const on = state.widgetEnabled;
+    const align = state.widgetAlign || 'top-right';
     return [
       h('p.s-lead', L(
         'Your home on the desktop, under every window: the 3D model, the scenes and the devices, live. Drag it by its title to put it where you like.',
@@ -219,11 +220,20 @@ export function bootSettings(root) {
       )),
       group(
         row('laptop', L('Show on the desktop', 'Mostrar na área de trabalho'), null, toggle(on, (v) => set('widgetEnabled', v), L('Show on the desktop', 'Mostrar na área de trabalho'))),
+        row('fit', L('Position', 'Posição'),
+          L('Snap the widget to the top-left, top-center, top-right, or center of the main display.',
+            'Posicione no canto superior esquerdo, superior central, superior direito ou centralizado na tela.'),
+          choice(align, [
+            ['top-left', L('Top left', 'Sup. esq.')],
+            ['top-center', L('Top center', 'Sup. centro')],
+            ['top-right', L('Top right', 'Sup. dir.')],
+            ['center', L('Center', 'Centro')],
+          ], (v) => set('widgetAlign', v), L('Position', 'Posição'))),
         row('shield', L('Lock its position', 'Travar posição'),
           L('It stays where it is, and its title no longer moves it.', 'Mantém o widget fixo sem mover ao arrastar o título.'),
           toggle(state.widgetLocked, (v) => set('widgetLocked', v), L('Lock its position', 'Travar posição'))),
-        row('rotate', L('Put it back in the corner', 'Voltar ao canto padrão'),
-          L('The top right of the main display.', 'Canto superior direito do monitor principal.'),
+        row('rotate', L('Re-align widget', 'Realinhar widget'),
+          L('Returns the widget to the selected alignment if you moved it manually.', 'Retorna o widget para o alinhamento selecionado caso tenha arrastado manualmente.'),
           button(L('Reset position', 'Redefinir posição'), () => post('settings.resetWidget'))),
       ),
     ];

@@ -614,6 +614,9 @@ internal sealed partial class App : ApplicationContext
             case "widgetLocked":
                 _widget?.Host.Call("setLocked", _settings.WidgetLocked);
                 break;
+            case "widgetAlign":
+                _widget?.ResetPosition();
+                break;
             case "hotkeyEnabled":
                 ApplyHotKey();
                 break;

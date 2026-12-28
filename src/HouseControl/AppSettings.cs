@@ -32,6 +32,8 @@ internal sealed class AppSettings
 
     public bool WidgetEnabled { get; set; }
     public bool WidgetLocked { get; set; }
+    /// <summary>"top-left", "top-center", "top-right", or "center".</summary>
+    public string WidgetAlign { get; set; } = "top-right";
     public Point? WidgetPosition { get; set; }
 
     public bool HotkeyEnabled { get; set; } = true;
@@ -76,6 +78,7 @@ internal sealed class AppSettings
         IslandOpacity = Math.Clamp((int)(json.Num("islandOpacity") ?? IslandOpacity), 20, 100);
         WidgetEnabled = json.Bool("widgetEnabled") ?? WidgetEnabled;
         WidgetLocked = json.Bool("widgetLocked") ?? WidgetLocked;
+        WidgetAlign = json.Str("widgetAlign") is "top-left" or "top-center" or "top-right" or "center" ? json.Str("widgetAlign")! : "top-right";
         if (json.Num("widgetX") is { } x && json.Num("widgetY") is { } y) WidgetPosition = new Point((int)x, (int)y);
         HotkeyEnabled = json.Bool("hotkeyEnabled") ?? HotkeyEnabled;
         HotkeyModifiers = (int)(json.Num("hotkeyModifiers") ?? HotkeyModifiers);
@@ -98,6 +101,7 @@ internal sealed class AppSettings
             ["islandOpacity"] = IslandOpacity,
             ["widgetEnabled"] = WidgetEnabled,
             ["widgetLocked"] = WidgetLocked,
+            ["widgetAlign"] = WidgetAlign,
             ["hotkeyEnabled"] = HotkeyEnabled,
             ["hotkeyModifiers"] = HotkeyModifiers,
             ["hotkeyKey"] = HotkeyKey,
@@ -132,6 +136,11 @@ internal sealed class AppSettings
             case "islandOpacity": IslandOpacity = Math.Clamp((int)value!.GetValue<double>(), 20, 100); break;
             case "widgetEnabled": WidgetEnabled = B(); break;
             case "widgetLocked": WidgetLocked = B(); break;
+            case "widgetAlign":
+                var align = value?.GetValue<string>() ?? "top-right";
+                WidgetAlign = align is "top-left" or "top-center" or "top-right" or "center" ? align : "top-right";
+                WidgetPosition = null;
+                break;
             case "hotkeyEnabled": HotkeyEnabled = B(); break;
             case "trayBadge": TrayBadge = B(); break;
             case "language":
