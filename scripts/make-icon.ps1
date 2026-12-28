@@ -20,7 +20,7 @@ $pngs = foreach ($size in $sizes) {
   # A rounded square, inset a little at large sizes like other Windows app icons.
   $inset = if ($size -ge 48) { [math]::Round($size * 0.04) } else { 0 }
   $s = $size - 2 * $inset
-  $r = [math]::Max(2, $s * 0.2)
+  $r = [math]::Max(2, $s * 0.22)
   $path = New-Object System.Drawing.Drawing2D.GraphicsPath
   $path.AddArc($inset, $inset, 2 * $r, 2 * $r, 180, 90)
   $path.AddArc($inset + $s - 2 * $r, $inset, 2 * $r, 2 * $r, 270, 90)
