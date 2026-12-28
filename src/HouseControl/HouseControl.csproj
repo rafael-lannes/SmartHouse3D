@@ -13,12 +13,12 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\HouseControl.ico</ApplicationIcon>
-    <AssemblyName>HouseControl</AssemblyName>
+    <AssemblyName>SmartHouse3D</AssemblyName>
     <RootNamespace>HouseControl</RootNamespace>
-    <Product>House Control</Product>
-    <Company>0xProbability</Company>
-    <Copyright>Copyright © 2026 0xProbability</Copyright>
-    <Description>Your home as a live 3D model, in the Windows taskbar.</Description>
+    <Product>SmartHouse3D</Product>
+    <Company>Rafael Lannes</Company>
+    <Copyright>Copyright © 2026 0xProbability; modifications © 2026 Rafael Lannes</Copyright>
+    <Description>Control your smart home from a live 3D model in the Windows system tray.</Description>
     <Version>1.1.5</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>

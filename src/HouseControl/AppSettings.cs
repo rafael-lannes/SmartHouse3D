@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using HouseControl.Core;
@@ -42,6 +43,17 @@ internal sealed class AppSettings
     /// <summary>The tray icon carries how many lights are on.</summary>
     public bool TrayBadge { get; set; } = true;
 
+    /// <summary>"auto" (follows Windows UI language), "pt-BR", or "en".</summary>
+    public string Language { get; set; } = "auto";
+
+    /// <summary>Concrete language code ("pt-BR" or "en") used by the shell and WebViews.</summary>
+    public string ResolvedLanguage => Language switch
+    {
+        "pt-BR" or "pt" => "pt-BR",
+        "en" => "en",
+        _ => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("pt", StringComparison.OrdinalIgnoreCase) ? "pt-BR" : "en",
+    };
+
     public AppSettings(string directory)
     {
         _path = Path.Combine(directory, "app-settings.json");
@@ -69,6 +81,7 @@ internal sealed class AppSettings
         HotkeyModifiers = (int)(json.Num("hotkeyModifiers") ?? HotkeyModifiers);
         HotkeyKey = (int)(json.Num("hotkeyKey") ?? HotkeyKey);
         TrayBadge = json.Bool("trayBadge") ?? TrayBadge;
+        Language = json.Str("language") is "pt-BR" or "en" or "auto" ? json.Str("language")! : "auto";
     }
 
     public JsonObject ToJson()
@@ -89,6 +102,8 @@ internal sealed class AppSettings
             ["hotkeyModifiers"] = HotkeyModifiers,
             ["hotkeyKey"] = HotkeyKey,
             ["trayBadge"] = TrayBadge,
+            ["language"] = Language,
+            ["resolvedLanguage"] = ResolvedLanguage,
         };
         if (WidgetPosition is { } p) { json["widgetX"] = p.X; json["widgetY"] = p.Y; }
         return json;
@@ -119,6 +134,10 @@ internal sealed class AppSettings
             case "widgetLocked": WidgetLocked = B(); break;
             case "hotkeyEnabled": HotkeyEnabled = B(); break;
             case "trayBadge": TrayBadge = B(); break;
+            case "language":
+                var lang = value?.GetValue<string>() ?? "auto";
+                Language = lang is "pt-BR" or "en" or "auto" ? lang : "auto";
+                break;
             default: return false;
         }
         Save();

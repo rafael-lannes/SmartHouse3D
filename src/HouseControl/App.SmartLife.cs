@@ -41,6 +41,9 @@ internal sealed partial class App
             case "tuya.devices":
                 _ = Answer(host, message, TuyaDevices());
                 return true;
+            case "smartlife.scenes":
+                _ = Answer(host, message, SmartLifeScenes());
+                return true;
             case "smartlife.begin":
                 _ = Answer(host, message, BeginSmartLife(message.Str("userCode") ?? ""));
                 return true;
@@ -60,6 +63,12 @@ internal sealed partial class App
     {
         var devices = await _smartLife.ListDevicesAsync();
         return new JsonObject { ["devices"] = new JsonArray(devices.Select(d => (JsonNode)d.DeepClone()).ToArray()) };
+    }
+
+    private async Task<JsonObject> SmartLifeScenes()
+    {
+        var scenes = await _smartLife.ScenesAsync();
+        return new JsonObject { ["scenes"] = new JsonArray(scenes.Select(s => (JsonNode)s.DeepClone()).ToArray()) };
     }
 
     private async Task<JsonObject> BeginSmartLife(string userCode)
@@ -84,7 +93,7 @@ internal static class SelfTests
 {
     public static int? Run(string[] args)
     {
-        if (!args.Any(a => a.StartsWith("--selftest", StringComparison.Ordinal) || a == "--diagnose")) return null;
+        if (!args.Any(a => a.StartsWith("--selftest", StringComparison.Ordinal) || a is "--diagnose" or "--list-devices" or "--list-scenes")) return null;
         // A Windows app has no console of its own: borrow the one it was started from.
         AttachConsole(-1);
         var output = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };

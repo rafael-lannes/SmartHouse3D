@@ -19,7 +19,7 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
     private static readonly uint TaskbarCreated = RegisterWindowMessage("TaskbarCreated");
 
     private IntPtr _icon;
-    private string _tip = "House Control";
+    private string _tip = "SmartHouse3D";
     private (int Lights, bool Ac, bool Badge, bool Agent) _drawn = (-1, false, false, false);
     private bool _added;
 

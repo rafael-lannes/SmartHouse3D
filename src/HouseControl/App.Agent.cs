@@ -56,7 +56,7 @@ internal sealed partial class App
                 boot["agent"] = Agent.Status();
                 return boot;
             }));
-            _agentWindow = new PageWindow(host, "House Control — AI Access", new Size(460, 760), new Size(400, 560), _windows, "agent");
+            _agentWindow = new PageWindow(host, "SmartHouse3D — AI Access", new Size(460, 760), new Size(400, 560), _windows, "agent");
             Agent.AttachConsole((function, args) => host.Call(function, args));
             _agentWindow.FormClosed += (_, _) =>
             {

@@ -34,7 +34,27 @@ public static class SelfTest
             foreach (var line in InfraredTranscriptAsync().GetAwaiter().GetResult()) output.WriteLine(line);
             return 0;
         }
-        // `--diagnose <id> [<id>…]` prints what Smart Life reports for those devices
+        // `--list-devices` prints all Smart Life devices (id, name, category, product, online, codes).
+        if (args.Contains("--list-devices"))
+        {
+            var directory = new PlanStore().Directory;
+            var cloud = new SmartLifePlatform(directory, name => new ProtectedFileSecretStore(Path.Combine(directory, $"{name}.json")));
+            var list = cloud.ListDevicesAsync().GetAwaiter().GetResult();
+            var arr = new JsonArray(list.Select(d => (JsonNode?)d.DeepClone()).ToArray());
+            output.WriteLine(Json.Serialize(Json.Sorted(arr), pretty: true));
+            return 0;
+        }
+        // `--list-scenes` prints all Smart Life Tap-to-Run scenes across the user's homes.
+        if (args.Contains("--list-scenes"))
+        {
+            var directory = new PlanStore().Directory;
+            var cloud = new SmartLifePlatform(directory, name => new ProtectedFileSecretStore(Path.Combine(directory, $"{name}.json")));
+            var list = cloud.ScenesAsync().GetAwaiter().GetResult();
+            var arr = new JsonArray(list.Select(s => (JsonNode?)s.DeepClone()).ToArray());
+            output.WriteLine(Json.Serialize(Json.Sorted(arr), pretty: true));
+            return 0;
+        }
+        // `--diagnose [<id>…]` prints what Smart Life reports for those devices (or all devices if omitted)
         // (status + specification). It only reads; nothing is sent to the devices.
         var flag = Array.IndexOf(args, "--diagnose");
         if (flag >= 0)
@@ -42,6 +62,13 @@ public static class SelfTest
             var ids = args[(flag + 1)..];
             var directory = new PlanStore().Directory;
             var cloud = new SmartLifePlatform(directory, name => new ProtectedFileSecretStore(Path.Combine(directory, $"{name}.json")));
+            if (ids.Length == 0)
+            {
+                ids = cloud.ListDevicesAsync().GetAwaiter().GetResult()
+                    .Select(d => d["id"].AsString())
+                    .OfType<string>()
+                    .ToArray();
+            }
             var dump = cloud.DiagnosticsAsync(ids).GetAwaiter().GetResult();
             output.WriteLine(Json.Serialize(Json.Sorted(dump), pretty: true));
             return 0;

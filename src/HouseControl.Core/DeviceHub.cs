@@ -180,6 +180,81 @@ public sealed class DeviceHub
         });
     }
 
+    /// <summary>
+    /// Executes a discrete button action for IR/RF, DIY remotes, ceiling fans, or window ACs.
+    /// Supports Smart Life Tap-to-Run scenes (<c>smartlife_scene</c>) and raw Tuya DP commands
+    /// (<c>tuya_dp</c>). Multiple presses (<c>repeat</c>) are spaced safely for IR/RF blasters.
+    /// </summary>
+    public Task<JsonObject> TriggerActionAsync(JsonObject message)
+    {
+        var action = message.Obj("action");
+        if (action is null) return Task.FromResult(new JsonObject { ["ok"] = true });
+        var actionType = action.Str("type") ?? "";
+        if (actionType.Length == 0 || actionType == "simulated")
+            return Task.FromResult(new JsonObject { ["ok"] = true });
+
+        var appId = message.Str("id") ?? "remote";
+        var repeat = Math.Clamp((int)(message.Num("repeat") ?? 1), 1, 15);
+        var delayMs = Math.Clamp((int)(message.Num("delayMs") ?? 550), 150, 3000);
+
+        if (actionType == "smartlife_scene")
+        {
+            var homeId = action.Str("homeId") ?? "";
+            var sceneId = action.Str("sceneId") ?? "";
+            if (homeId.Length == 0 || sceneId.Length == 0)
+                return Task.FromResult(new JsonObject { ["ok"] = true });
+            if (ConnectedCloud is not { } cloud)
+                return Task.FromResult(new JsonObject { ["error"] = "Smart Life is not connected." });
+
+            return Enqueue($"action:{appId}", async () =>
+            {
+                try
+                {
+                    for (var i = 0; i < repeat; i++)
+                    {
+                        if (i > 0) await Task.Delay(delayMs);
+                        await cloud.TriggerSceneAsync(homeId, sceneId, Log);
+                    }
+                    return new JsonObject { ["ok"] = true };
+                }
+                catch (Exception e)
+                {
+                    return new JsonObject { ["error"] = e.Message };
+                }
+            });
+        }
+
+        if (actionType == "tuya_dp")
+        {
+            var deviceId = action.Str("deviceId") ?? "";
+            var code = action.Str("code") ?? "";
+            if (deviceId.Length == 0 || code.Length == 0)
+                return Task.FromResult(new JsonObject { ["ok"] = true });
+            if (ConnectedCloud is not { } cloud)
+                return Task.FromResult(new JsonObject { ["error"] = "Smart Life is not connected." });
+
+            var val = action["value"]?.DeepClone();
+            return Enqueue($"action:{deviceId}", async () =>
+            {
+                try
+                {
+                    for (var i = 0; i < repeat; i++)
+                    {
+                        if (i > 0) await Task.Delay(delayMs);
+                        await cloud.SendRawCommandAsync(deviceId, code, val, Log);
+                    }
+                    return new JsonObject { ["ok"] = true };
+                }
+                catch (Exception e)
+                {
+                    return new JsonObject { ["error"] = e.Message };
+                }
+            });
+        }
+
+        return Task.FromResult(new JsonObject { ["error"] = $"Unknown action type \"{actionType}\"." });
+    }
+
     private Task<JsonObject> CommandServiceAsync(Link link, string appId, JsonObject message)
     {
         if (Service(link.Service) is not { IsConnected: true, ControlsDevices: true } service)

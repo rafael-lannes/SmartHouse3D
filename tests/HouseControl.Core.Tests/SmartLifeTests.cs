@@ -99,9 +99,36 @@ public class SmartLifeTests : IDisposable
     {
         Assert.Equal("light", SmartLifePlatform.Device(Obj("""{"id":"1","category":"dj","codes":["switch_led","bright_value_v2","temp_value_v2"]}""")).Str("kind"));
         Assert.Equal("ac", SmartLifePlatform.Device(Obj("""{"id":"2","category":"infrared_ac","codes":["PowerOn","T"]}""")).Str("kind"));
+        Assert.Equal("fan", SmartLifePlatform.Device(Obj("""{"id":"4","category":"rf_fan_light","codes":[]}""")).Str("kind"));
+        Assert.Equal("remote", SmartLifePlatform.Device(Obj("""{"id":"5","category":"infrared_diy","codes":[]}""")).Str("kind"));
+        Assert.Equal("remote", SmartLifePlatform.Device(Obj("""{"id":"6","category":"wnykq","codes":[]}""")).Str("kind"));
         Assert.Equal("sensor", SmartLifePlatform.Device(Obj("""{"id":"3","category":"wsdcg","codes":["temp_current"]}""")).Str("kind"));
         Assert.Equal("""["brightness"]""",
             SmartLifePlatform.Device(Obj("""{"id":"1","category":"dj","codes":["switch_led","bright_value_v2"]}"""))["capabilities"]!.ToJsonString());
+    }
+
+    [Fact]
+    public async Task SmartLifeListsAndTriggersTapToRunScenes()
+    {
+        var (platform, tuya, _) = await SignedInAsync();
+        var hub = new DeviceHub(_dir, [], platform);
+
+        var scenes = await platform.ScenesAsync();
+        Assert.Equal(2, scenes.Count);
+        Assert.Equal("Liga/Desliga Ar", scenes[0].Str("name"));
+        Assert.Equal("42", scenes[0].Str("homeId"));
+
+        var reply = await hub.TriggerActionAsync(Obj("""
+            {"id":"fan-1","repeat":2,"delayMs":150,
+             "action":{"type":"smartlife_scene","homeId":"42","sceneId":"sc-fan"}}
+            """));
+        Assert.True(reply.Bool("ok"));
+        var triggers = tuya.Requests.Where(r => r.Path == "/v1.0/m/scene/ha/trigger").ToList();
+        Assert.Equal(2, triggers.Count);
+        Assert.All(triggers, t => Assert.Contains("\"sceneId\":\"sc-fan\"", t.Body));
+
+        var sim = await hub.TriggerActionAsync(Obj("""{"id":"r1","action":{"type":"simulated"}}"""));
+        Assert.True(sim.Bool("ok"));
     }
 
     // MARK: Self-test output
@@ -434,6 +461,10 @@ public class SmartLifeTests : IDisposable
                     return Reply(Ok("""{"accessToken":"access-2","refreshToken":"refresh-2","expireTime":3600,"uid":"uid-2"}"""));
                 case "/v1.0/m/life/users/homes":
                     return Reply(Ok("""[{"ownerId":42,"name":"Home"}]"""));
+                case "/v1.0/m/scene/ha/home/scenes":
+                    return Reply(Ok("""[{"scene_id":"sc-ac","name":"Liga/Desliga Ar","enabled":true},{"scene_id":"sc-fan","name":"Ligar ventilador","enabled":true}]"""));
+                case "/v1.0/m/scene/ha/trigger":
+                    return Reply("""{"success":true,"result":true}""");
                 case "/v1.0/m/life/ha/home/devices":
                     return Reply(Ok("""
                         [{"id":"bulb1","name":"Lamp","category":"dj","product_name":"Bulb","online":true,

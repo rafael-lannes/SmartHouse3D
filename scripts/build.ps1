@@ -18,7 +18,7 @@ Set-Location $root
 if (-not $Version) {
   $Version = ([xml](Get-Content src\HouseControl\HouseControl.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
 }
-Write-Host "House Control $Version" -ForegroundColor Cyan
+Write-Host "SmartHouse3D $Version" -ForegroundColor Cyan
 
 function Step($text) { Write-Host "`n== $text" -ForegroundColor Cyan }
 function Run($exe) {
@@ -52,7 +52,7 @@ foreach ($a in $Arch) {
   if (-not (Test-Path "$out\web\index.html")) { throw "The web UI is missing from $out" }
 
   Step "Portable zip for $a"
-  $zip = Join-Path $dist "HouseControl-$Version-win-$a.zip"
+  $zip = Join-Path $dist "SmartHouse3D-$Version-win-$a.zip"
   if (Test-Path $zip) { Remove-Item $zip }
   Compress-Archive -Path "$out\*" -DestinationPath $zip -CompressionLevel Optimal
 

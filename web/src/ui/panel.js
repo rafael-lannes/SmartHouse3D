@@ -7,13 +7,16 @@ import { lightColor } from '../three/lights.js';
 import { MODE_COLORS } from '../three/ac.js';
 import { AC_SWINGS } from '../store.js';
 import { haptic, isPhone } from '../bridge.js';
+import { L } from '../i18n.js';
 
-const MODE_LABEL = { cool: 'Cool', heat: 'Heat', dry: 'Dry', fan: 'Fan', auto: 'Auto' };
-const FAN_LABEL = { auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High', turbo: 'Turbo' };
-const SWING_LABEL = { swing: 'Swing', l1: 'L1', l2: 'L2', l3: 'L3', l4: 'L4', l5: 'L5', off: 'Off' };
+const MODE_LABEL = () => ({ cool: L('Cool', 'Frio'), heat: L('Heat', 'Quente'), dry: L('Dry', 'Secar'), fan: L('Fan', 'Ventilar'), auto: L('Auto', 'Auto') });
+const FAN_LABEL = () => ({ auto: L('Auto', 'Auto'), low: L('Low', 'Baixa'), medium: L('Medium', 'Média'), high: L('High', 'Alta'), turbo: L('Turbo', 'Turbo') });
+const SWING_LABEL = () => ({ swing: L('Swing', 'Oscilar'), l1: 'L1', l2: 'L2', l3: 'L3', l4: 'L4', l5: 'L5', off: L('Off', 'Fixo') });
 const SWATCHES = ['#ff5a4f', '#ff9a3c', '#ffd84a', '#5fe08a', '#42d6e8', '#4f8dff', '#8b5cff', '#ff5fc4'];
 
 const TEMP_GRADIENT = 'linear-gradient(90deg, #2f7df6 0%, #58b4f5 34%, #f3e2c0 62%, #f6a54a 82%, #f0762c 100%)';
+const FAN_GRADIENT = 'linear-gradient(90deg, #2c6d7a 0%, #3ec8c8 55%, #7ef5e2 100%)';
+const REMOTE_GRADIENT = 'linear-gradient(90deg, #3b5898 0%, #5a8dff 55%, #9ec2ff 100%)';
 const DIM_GRADIENT = 'linear-gradient(90deg, #4a4f5e 0%, #b9a98c 45%, #ffe2b0 100%)';
 const KELVIN_GRADIENT = 'linear-gradient(90deg, #ff9438 0%, #ffbd7a 30%, #ffe2c2 62%, #dfe9ff 100%)';
 
@@ -22,8 +25,8 @@ const tmp = new THREE.Color();
 const css = (c) => `#${c.getHexString()}`;
 
 function lightStatus(cfg, s) {
-  if (!s.on) return 'Off';
-  return cfg.capabilities.includes('brightness') ? `${Math.round(s.brightness * 100)}%` : 'On';
+  if (!s.on) return L('Off', 'Desligada');
+  return cfg.capabilities.includes('brightness') ? `${Math.round(s.brightness * 100)}%` : L('On', 'Ligada');
 }
 
 function acTemperatureColor(target, cfg) {
@@ -42,10 +45,10 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
   const canvas = h('canvas', { tabindex: -1 });
   const tooltip = h('div.tooltip');
   const homeSub = h('div.home-sub');
-  const power = h('button.round.power', { title: 'Everything on / off', 'aria-label': 'Toggle everything', onclick: toggleEverything }, icon('power', 21, 2.2));
-  const gear = h('button.round', { title: 'Settings and floor plans', 'aria-label': 'Settings and floor plans', onclick: () => onMenu(gear) }, icon('settings', 17));
+  const power = h('button.round.power', { title: L('Everything on / off', 'Ligar / desligar tudo'), 'aria-label': L('Toggle everything', 'Alternar tudo'), onclick: toggleEverything }, icon('power', 21, 2.2));
+  const gear = h('button.round', { title: L('Settings and floor plans', 'Configurações e plantas'), 'aria-label': L('Settings and floor plans', 'Configurações e plantas'), onclick: () => onMenu(gear) }, icon('settings', 17));
   // Shown while an AI assistant has a link to this home (AI Access).
-  const aiBadge = h('button.ai-badge', { hidden: true, title: 'An AI assistant has access — click to manage', 'aria-label': 'AI access',
+  const aiBadge = h('button.ai-badge', { hidden: true, title: L('An AI assistant has access — click to manage', 'Um assistente de IA tem acesso — clique para gerenciar'), 'aria-label': L('AI access', 'Acesso de IA'),
     onclick: () => onMenu(aiBadge, 'agent') }, icon('sparkles', 13, 2.2), h('span', 'AI'));
 
   const scenes = h('div.scenes');
@@ -55,8 +58,8 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
   const panel = h('section.panel',
     scenes, rooms,
     h('div.list-head', listTitle,
-      h('button.pill', { onclick: () => bulk(true) }, 'All on'),
-      h('button.pill', { onclick: () => bulk(false) }, 'All off')),
+      h('button.pill', { onclick: () => bulk(true) }, L('All on', 'Ligar todas')),
+      h('button.pill', { onclick: () => bulk(false) }, L('All off', 'Desligar todas'))),
     h('div.devices', grid));
   const sheet = h('section.sheet.hidden');
   sheet.inert = true;
@@ -86,7 +89,7 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
   /* ---------- rooms ---------- */
 
   const roomButtons = new Map();
-  for (const r of [{ id: 'all', name: 'All' }, ...config.rooms]) {
+  for (const r of [{ id: 'all', name: L('All', 'Todos') }, ...config.rooms]) {
     const count = h('span.count.zero', '0');
     const b = h('button.room', { onclick: () => { haptic('tick'); selectRoom(r.id); } }, r.name, count);
     roomButtons.set(r.id, { b, count });
@@ -114,10 +117,13 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
 
   function toggleEverything() {
     haptic('heavy');
-    const anyOn = Object.values(state.lights).some((l) => l.on) || Object.values(state.acs).some((a) => a.on);
+    const anyOn = Object.values(state.lights).some((l) => l.on)
+      || Object.values(state.acs).some((a) => a.on)
+      || Object.values(state.fans).some((f) => f.on || f.lightOn);
     if (anyOn) {
       store.setAllLights(false);
       for (const id of Object.keys(state.acs)) store.setAC(id, { on: false });
+      for (const id of Object.keys(state.fans)) store.setFan(id, { on: false, lightOn: false });
     } else {
       store.setAllLights(true);
     }
@@ -231,12 +237,134 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
         el.style.setProperty('--c', MODE_COLORS[s.mode]);
         if (shownMode !== s.mode) { bubble.replaceChildren(icon(s.mode, 19)); shownMode = s.mode; }
         value.textContent = `${s.target}°`;
-        sub.textContent = `${!s.on ? 'Off' : s.idle ? 'Idle' : MODE_LABEL[s.mode]} · Room ${s.roomTemp.toFixed(isPhone ? 0 : 1)}°`;
+        const modes = MODE_LABEL();
+        sub.textContent = `${!s.on ? L('Off', 'Desligado') : s.idle ? L('Idle', 'Em espera') : modes[s.mode]} · ${cfg.style === 'window' ? L('Window · ', 'Janela · ') : ''}${L('Room', 'Ambiente')} ${s.roomTemp.toFixed(isPhone ? 0 : 1)}°`;
+      },
+    };
+  }
+
+  function fanTile(cfg) {
+    const sub = h('div.tile-sub');
+    const value = cfg.levels > 1 ? h('div.value') : null;
+    const bubble = h('div.bubble', icon('fan', 19));
+    const smartIds = cfg.lightIds || [];
+    const hasSmartLights = smartIds.length > 0;
+    const showLight = hasSmartLights || cfg.hasLight;
+    const toggleFanLight = (e) => {
+      e.stopPropagation();
+      haptic('light');
+      if (hasSmartLights) {
+        const anyOn = smartIds.some((lid) => state.lights[lid]?.on);
+        for (const lid of smartIds) store.setLight(lid, { on: !anyOn });
+      } else {
+        store.setFan(cfg.id, { lightOn: !state.fans[cfg.id].lightOn });
+      }
+    };
+    const lightBtn = showLight
+      ? h('button.mini-aux', {
+          title: hasSmartLights ? L(`Fan lights (${smartIds.length})`, `Luzes do ventilador (${smartIds.length})`) : L('Fan light', 'Luz do ventilador'),
+          'aria-label': `${cfg.name} light`,
+          onclick: toggleFanLight,
+        }, icon('bulb', 15, 2.1))
+      : null;
+    const step = (d) => (e) => {
+      e.stopPropagation();
+      haptic('tick');
+      const s = state.fans[cfg.id];
+      const next = clamp(s.speed + d, 1, cfg.levels);
+      store.setFan(cfg.id, { on: true, speed: next });
+    };
+    const stepper = cfg.levels > 1
+      ? h('div.stepper',
+          h('button', { 'aria-label': L('Slower', 'Diminuir velocidade'), onclick: step(-1) }, icon('minus', 15, 2.2)),
+          value,
+          h('button', { 'aria-label': L('Faster', 'Aumentar velocidade'), onclick: step(1) }, icon('plus', 15, 2.2)))
+      : null;
+    const el = h('div.tile.fan', { role: 'button', tabindex: 0, 'aria-label': cfg.name, onclick: () => openSheet({ kind: 'fan', id: cfg.id }) },
+      bubble,
+      h('div.tile-text', h('div.tile-name', cfg.name), sub),
+      stepper,
+      lightBtn,
+      h('button.mini-power', { 'aria-label': `${cfg.name} power`, onclick: (e) => { e.stopPropagation(); haptic('medium'); store.setFan(cfg.id, { on: !state.fans[cfg.id].on }); } }, icon('power', 16, 2.2)));
+    el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') openSheet({ kind: 'fan', id: cfg.id }); });
+    return {
+      el, cfg, kind: 'fan',
+      update() {
+        const s = state.fans[cfg.id];
+        const smartOn = hasSmartLights ? smartIds.filter((lid) => state.lights[lid]?.on) : [];
+        const lightActive = hasSmartLights ? smartOn.length > 0 : s.lightOn;
+        el.classList.toggle('on', s.on);
+        el.style.setProperty('--c', '#4fd8d8');
+        bubble.classList.toggle('spinning', s.on);
+        bubble.classList.toggle('reverse', s.reverse);
+        if (value) value.textContent = `${s.speed}/${cfg.levels}`;
+        if (lightBtn) {
+          lightBtn.classList.toggle('on', lightActive);
+          if (hasSmartLights && smartOn.length > 0) {
+            lightBtn.style.setProperty('--bulb-c', css(lightColor(state.lights[smartOn[0]], tmp)));
+          } else {
+            lightBtn.style.removeProperty('--bulb-c');
+          }
+        }
+        const dir = cfg.hasReverse && s.reverse ? L(' · Exhaust', ' · Exaustor') : '';
+        const speedText = !s.on ? L('Off', 'Desligado') : (cfg.levels > 1 ? `${L('Speed', 'Vel')} ${s.speed}/${cfg.levels}${dir}` : `${L('On', 'Ligado')}${dir}`);
+        const lightWord = smartIds.length === 1 ? L('light', 'luz') : L('lights', 'luzes');
+        const lightText = hasSmartLights
+          ? (smartOn.length > 0 ? ` · ${smartOn.length}/${smartIds.length} ${lightWord}` : '')
+          : (s.lightOn ? L(' · Light', ' · Luz') : '');
+        const roomSuffix = ui.room === 'all' && !isPhone ? ` · ${roomName.get(cfg.room)}` : '';
+        sub.textContent = `${speedText}${lightText}${roomSuffix}`;
+      },
+    };
+  }
+
+  function remoteTile(cfg) {
+    const sub = h('div.tile-sub');
+    const value = cfg.track.enabled ? h('div.value') : null;
+    const step = (d) => (e) => {
+      e.stopPropagation();
+      haptic('tick');
+      const s = state.remotes[cfg.id];
+      store.setRemote(cfg.id, { level: s.level + d * cfg.track.step });
+    };
+    const stepper = cfg.track.enabled
+      ? h('div.stepper',
+          h('button', { 'aria-label': L('Decrease', 'Diminuir'), onclick: step(-1) }, icon('minus', 15, 2.2)),
+          value,
+          h('button', { 'aria-label': L('Increase', 'Aumentar'), onclick: step(1) }, icon('plus', 15, 2.2)))
+      : null;
+    const pwr = cfg.hasPower
+      ? h('button.mini-power', {
+          'aria-label': `${cfg.name} power`,
+          onclick: (e) => { e.stopPropagation(); haptic('medium'); store.setRemote(cfg.id, { on: !state.remotes[cfg.id].on }); },
+        }, icon('power', 16, 2.2))
+      : null;
+    const el = h('div.tile.remote', { role: 'button', tabindex: 0, 'aria-label': cfg.name, onclick: () => openSheet({ kind: 'remote', id: cfg.id }) },
+      h('div.bubble', icon(cfg.icon || 'remote', 19)),
+      h('div.tile-text', h('div.tile-name', cfg.name), sub),
+      stepper,
+      pwr);
+    el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') openSheet({ kind: 'remote', id: cfg.id }); });
+    return {
+      el, cfg, kind: 'remote',
+      update() {
+        const s = state.remotes[cfg.id];
+        el.classList.toggle('on', cfg.hasPower ? s.on : false);
+        el.style.setProperty('--c', '#6ea8ff');
+        if (value) value.textContent = `${s.level}${cfg.track.unit}`;
+        const parts = [];
+        if (cfg.hasPower) parts.push(s.on ? L('On', 'Ligado') : L('Off', 'Desligado'));
+        if (cfg.track.enabled) parts.push(`${cfg.track.label} ${s.level}${cfg.track.unit}`);
+        else parts.push(`${cfg.buttons.length} ${cfg.buttons.length === 1 ? L('button', 'botão') : L('buttons', 'botões')}`);
+        if (ui.room === 'all' && !isPhone) parts.push(roomName.get(cfg.room));
+        sub.textContent = parts.join(' · ');
       },
     };
   }
 
   for (const cfg of config.acs) tiles.set(cfg.id, acTile(cfg));
+  for (const cfg of config.fans || []) tiles.set(cfg.id, fanTile(cfg));
+  for (const cfg of config.remotes || []) tiles.set(cfg.id, remoteTile(cfg));
   for (const cfg of config.lights) tiles.set(cfg.id, lightTile(cfg));
 
   function toggleLight(id) {
@@ -255,11 +383,13 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
       if (!devices.length) continue;
       if (ui.room === 'all') nodes.push(h('div.group-label', room.name));
       devices.filter((t) => t.kind === 'ac').forEach(add);
+      devices.filter((t) => t.kind === 'fan').forEach(add);
+      devices.filter((t) => t.kind === 'remote').forEach(add);
       devices.filter((t) => t.kind === 'light').forEach(add);
     }
-    if (!nodes.length) nodes.push(h('div.group-label', 'No devices in this room yet'));
+    if (!nodes.length) nodes.push(h('div.group-label', L('No devices in this room yet', 'Nenhum dispositivo neste cômodo')));
     else if (isPhone && config.lights.some((l) => l.capabilities.length && inScope(l))) {
-      nodes.push(h('div.grid-hint', 'Touch and hold a light for brightness and colour'));
+      nodes.push(h('div.grid-hint', L('Touch and hold a light for brightness and colour', 'Segure em uma luz para brilho e cor')));
     }
     grid.replaceChildren(...nodes);
     grid.parentElement.scrollTop = 0;
@@ -271,7 +401,10 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
 
   function openSheet(target) {
     ui.sheet = target;
-    sheetView = target.kind === 'ac' ? acSheet(target.id) : lightSheet(target.id);
+    if (target.kind === 'ac') sheetView = acSheet(target.id);
+    else if (target.kind === 'fan') sheetView = fanSheet(target.id);
+    else if (target.kind === 'remote') sheetView = remoteSheet(target.id);
+    else sheetView = lightSheet(target.id);
     sheet.replaceChildren(...sheetView.nodes);
     panel.classList.add('hidden');
     sheet.classList.remove('hidden');
@@ -279,7 +412,10 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
     sheet.inert = false;
     card.classList.add('detail');
     hideTooltip();
-    onFocus(target.kind === 'ac' ? target : { kind: 'room', id: store.lightCfg.get(target.id).room });
+    const roomId = target.kind === 'ac'
+      ? null
+      : (store.lightCfg.get(target.id) || store.fanCfg.get(target.id) || store.remoteCfg.get(target.id))?.room;
+    onFocus(target.kind === 'ac' ? target : roomId ? { kind: 'room', id: roomId } : null);
     update();
   }
 
@@ -327,16 +463,26 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
   function acSheet(id) {
     const cfg = store.acCfg.get(id);
     const s = () => state.acs[id];
-    const set = (patch) => store.setAC(id, patch);
+    let syncOnly = false;
+    const set = (patch) => store.setAC(id, patch, { silent: syncOnly });
+    const hasDiyIr = Boolean(cfg.irButtons && Object.values(cfg.irButtons).some((a) => a && a.type && a.type !== 'simulated'));
     const sub = h('div.sheet-sub');
     const powerBtn = h('button.round.power', { 'aria-label': 'Power', onclick: () => { haptic('medium'); set({ on: !s().on }); } }, icon('power', 21, 2.2));
     const big = bigNumber('°C');
-    const eco = h('button.toggle-chip', { onclick: () => { haptic('light'); set({ eco: !s().eco }); } }, icon('leaf', 17), 'Eco Mode', h('span.switch'));
+    const eco = h('button.toggle-chip', { onclick: () => { haptic('light'); set({ eco: !s().eco }); } }, icon('leaf', 17), L('Eco Mode', 'Modo Eco'), h('span.switch'));
     const slider = createSlider({
       min: cfg.min, max: cfg.max, value: s().target, gradient: TEMP_GRADIENT,
       labels: [`${cfg.min}°`, `${cfg.max}°`],
       onInput: (v) => set({ on: true, target: v }),
     });
+    const syncBar = hasDiyIr
+      ? h('button.sync-bar', {
+          onclick: () => {
+            syncOnly = !syncOnly;
+            syncBar.classList.toggle('on', syncOnly);
+          },
+        }, icon('auto', 14), h('span', L('Adjust state without sending IR/RF', 'Ajustar estado sem enviar IR/RF')), h('span.switch'))
+      : null;
 
     const features = () => store.acFeatures(id);
     const option = (key, label, labels, values, iconName) => {
@@ -365,12 +511,12 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
       };
     };
 
-    const mode = option('mode', 'Mode', MODE_LABEL, () => features().modes, null);
-    const fan = option('fan', isPhone ? 'Fan' : 'Fan speed', FAN_LABEL, () => features().fans, 'fan');
-    const swing = option('swing', 'Airflow', SWING_LABEL, () => AC_SWINGS, 'wind');
+    const mode = option('mode', L('Mode', 'Modo'), MODE_LABEL(), () => features().modes, null);
+    const fan = option('fan', isPhone ? L('Fan', 'Vent.') : L('Fan speed', 'Velocidade'), FAN_LABEL(), () => features().fans, 'fan');
+    const swing = option('swing', L('Airflow', 'Fluxo'), SWING_LABEL(), () => AC_SWINGS, 'wind');
     const sleepValue = h('div.option-value');
     const sleep = h('button.option', { onclick: () => { haptic('light'); set({ sleep: !s().sleep }); } },
-      icon('moon', 24, 1.6), h('span.corner.dot'), h('div.option-label', 'Sleep'), sleepValue);
+      icon('moon', 24, 1.6), h('span.corner.dot'), h('div.option-label', L('Sleep', 'Dormir')), sleepValue);
     const options = h('div.options', mode.el, fan.el, sleep, swing.el);
 
     return {
@@ -381,8 +527,9 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
           h('button.round', { 'aria-label': 'Cooler', onclick: () => { haptic('tick'); set({ on: true, target: s().target - 1 }); } }, icon('minus', 18, 2.2)),
           slider.el,
           h('button.round', { 'aria-label': 'Warmer', onclick: () => { haptic('tick'); set({ on: true, target: s().target + 1 }); } }, icon('plus', 18, 2.2))),
+        syncBar,
         options,
-      ],
+      ].filter(Boolean),
       update() {
         const a = s();
         // A real AC only shows the controls it has a function for.
@@ -392,14 +539,211 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
         eco.hidden = !f.eco;
         options.style.gridTemplateColumns = `repeat(${shown.filter(([, on]) => on).length || 1}, 1fr)`;
         powerBtn.classList.toggle('on', a.on);
-        sub.replaceChildren(icon('thermo', 14), 'Room ', h('b', `${a.roomTemp.toFixed(1)}°C`),
+        sub.replaceChildren(icon('thermo', 14), L('Room ', 'Ambiente '), h('b', `${a.roomTemp.toFixed(1)}°C`),
           h('span.live', { style: { background: a.on ? MODE_COLORS[a.mode] : 'rgba(255,255,255,.25)', boxShadow: a.on && !a.idle ? `0 0 8px ${MODE_COLORS[a.mode]}` : 'none' } }));
         big.set(a.target, !a.on);
         slider.set(a.target);
         eco.classList.toggle('on', a.eco);
         mode.update(); fan.update(); swing.update();
         sleep.classList.toggle('active', a.sleep);
-        sleepValue.textContent = a.sleep ? 'On' : 'Off';
+        sleepValue.textContent = a.sleep ? L('On', 'Ligado') : L('Off', 'Desligado');
+      },
+    };
+  }
+
+  function fanSheet(id) {
+    const cfg = store.fanCfg.get(id);
+    const s = () => state.fans[id];
+    let syncOnly = false;
+    const set = (patch) => store.setFan(id, patch, { silent: syncOnly });
+    const smartIds = cfg.lightIds || [];
+    const hasSmartLights = smartIds.length > 0;
+    const showLight = hasSmartLights || cfg.hasLight;
+    const sub = h('div.sheet-sub');
+    const powerBtn = h('button.round.power', { 'aria-label': 'Power', onclick: () => { haptic('medium'); set({ on: !s().on }); } }, icon('power', 21, 2.2));
+    const big = cfg.levels > 1 ? bigNumber(`/${cfg.levels}`) : null;
+    const lightChip = showLight
+      ? h('button.toggle-chip', {
+          onclick: () => {
+            haptic('light');
+            if (hasSmartLights) {
+              const anyOn = smartIds.some((lid) => state.lights[lid]?.on);
+              for (const lid of smartIds) store.setLight(lid, { on: !anyOn });
+            } else {
+              set({ lightOn: !s().lightOn });
+            }
+          },
+        }, icon('bulb', 17), hasSmartLights && smartIds.length > 1 ? L(`Lights (${smartIds.length})`, `Luzes (${smartIds.length})`) : L('Light', 'Luz'), h('span.switch'))
+      : null;
+
+    const slider = cfg.levels > 1
+      ? createSlider({
+          min: 1, max: cfg.levels, step: 1, value: s().speed, gradient: FAN_GRADIENT,
+          labels: [L('Speed 1', 'Vel 1'), `${L('Speed', 'Vel')} ${cfg.levels}`],
+          onInput: (v) => set({ on: true, speed: v }),
+        })
+      : null;
+
+    const speedButtons = cfg.levels > 1
+      ? Array.from({ length: cfg.levels }, (_, idx) => {
+          const level = idx + 1;
+          const btn = h('button.speed-pill', {
+            onclick: () => { haptic('tick'); set({ on: true, speed: level }); },
+          }, String(level));
+          return { level, btn };
+        })
+      : [];
+
+    const smartRows = smartIds.map((lid) => {
+      const lcfg = store.lightCfg.get(lid);
+      if (!lcfg) return null;
+      const st = h('span.fan-bulb-sub');
+      const dot = h('span.fan-bulb-dot');
+      const hasCaps = lcfg.capabilities.length > 0;
+      const rowEl = h('div.fan-bulb', {
+        role: 'button', tabindex: 0,
+        onclick: () => toggleLight(lid),
+      },
+        dot,
+        h('div.fan-bulb-text', h('b', lcfg.name), st),
+        hasCaps
+          ? h('button.tile-more', {
+              style: { opacity: 1 },
+              'aria-label': `${lcfg.name} settings`,
+              onclick: (e) => { e.stopPropagation(); openSheet({ kind: 'light', id: lid }); },
+            }, icon('sliders', 15))
+          : null);
+      return {
+        el: rowEl,
+        update() {
+          const ls = state.lights[lid];
+          rowEl.classList.toggle('on', ls.on);
+          const col = css(lightColor(ls, tmp));
+          rowEl.style.setProperty('--c', col);
+          st.textContent = lightStatus(lcfg, ls);
+        },
+      };
+    }).filter(Boolean);
+
+    const reverseVal = h('div.option-value');
+    const reverseBtn = cfg.hasReverse
+      ? h('button.option', { onclick: () => { haptic('light'); set({ reverse: !s().reverse }); } },
+          icon('rotate', 22, 1.8), h('span.corner.dot'), h('div.option-label', L('Direction', 'Sentido')), reverseVal)
+      : null;
+
+    const syncBar = h('button.sync-bar', {
+      onclick: () => {
+        syncOnly = !syncOnly;
+        syncBar.classList.toggle('on', syncOnly);
+      },
+    }, icon('auto', 14), h('span', L('Adjust state without sending IR/RF', 'Ajustar estado sem enviar IR/RF')), h('span.switch'));
+
+    const nodes = [
+      sheetHead(cfg.name, sub, powerBtn),
+      big ? h('div.readout', big.el, lightChip) : (lightChip ? h('div.readout', h('div.big-spacer'), lightChip) : null),
+      slider ? h('div.slider-row',
+        h('button.round', { 'aria-label': L('Slower', 'Diminuir velocidade'), onclick: () => { haptic('tick'); set({ on: true, speed: s().speed - 1 }); } }, icon('minus', 18, 2.2)),
+        slider.el,
+        h('button.round', { 'aria-label': L('Faster', 'Aumentar velocidade'), onclick: () => { haptic('tick'); set({ on: true, speed: s().speed + 1 }); } }, icon('plus', 18, 2.2))) : null,
+      speedButtons.length ? h('div.speed-pills', speedButtons.map((x) => x.btn)) : null,
+      smartRows.length ? h('div.field-label', h('span', L('Smart bulbs on fan', 'Lâmpadas smart no ventilador')), h('span', `${smartRows.length}`)) : null,
+      smartRows.length ? h('div.fan-bulbs', smartRows.map((x) => x.el)) : null,
+      reverseBtn ? h('div.options', { style: { gridTemplateColumns: '1fr' } }, reverseBtn) : null,
+      syncBar,
+    ].filter(Boolean);
+
+    return {
+      nodes,
+      update() {
+        const f = s();
+        const smartOn = hasSmartLights ? smartIds.filter((lid) => state.lights[lid]?.on).length : 0;
+        const lightActive = hasSmartLights ? smartOn > 0 : f.lightOn;
+        powerBtn.classList.toggle('on', f.on);
+        const speedLabel = !f.on ? L('Off', 'Desligado') : (cfg.levels > 1 ? L(`Speed ${f.speed} of ${cfg.levels}`, `Velocidade ${f.speed} de ${cfg.levels}`) : L('On', 'Ligado'));
+        sub.replaceChildren(roomName.get(cfg.room), ' · ', h('b', speedLabel));
+        big?.set(f.speed, !f.on);
+        slider?.set(f.speed);
+        lightChip?.classList.toggle('on', lightActive);
+        for (const { level, btn } of speedButtons) btn.classList.toggle('active', f.on && f.speed === level);
+        for (const r of smartRows) r.update();
+        if (reverseBtn) {
+          reverseBtn.classList.toggle('active', f.reverse);
+          reverseVal.textContent = f.reverse ? L('Exhaust', 'Exaustor') : L('Ventilation', 'Ventilação');
+        }
+      },
+    };
+  }
+
+  function remoteSheet(id) {
+    const cfg = store.remoteCfg.get(id);
+    const s = () => state.remotes[id];
+    let syncOnly = false;
+    const set = (patch) => store.setRemote(id, patch, { silent: syncOnly });
+    const sub = h('div.sheet-sub');
+    const powerBtn = cfg.hasPower
+      ? h('button.round.power', { 'aria-label': 'Power', onclick: () => { haptic('medium'); set({ on: !s().on }); } }, icon('power', 21, 2.2))
+      : h('span');
+
+    const nodes = [sheetHead(cfg.name, sub, powerBtn)];
+    let big = null;
+    let slider = null;
+
+    if (cfg.track.enabled) {
+      big = bigNumber(cfg.track.unit);
+      slider = createSlider({
+        min: cfg.track.min, max: cfg.track.max, step: cfg.track.step, value: s().level, gradient: REMOTE_GRADIENT,
+        labels: [`${cfg.track.min}${cfg.track.unit}`, `${cfg.track.max}${cfg.track.unit}`],
+        onInput: (v) => set({ level: v }),
+      });
+      nodes.push(
+        h('div.readout', big.el, h('span.track-badge', icon('gauge', 14), cfg.track.label)),
+        h('div.slider-row',
+          h('button.round', { 'aria-label': L('Decrease', 'Diminuir'), onclick: () => { haptic('tick'); set({ level: s().level - cfg.track.step }); } }, icon('minus', 18, 2.2)),
+          slider.el,
+          h('button.round', { 'aria-label': L('Increase', 'Aumentar'), onclick: () => { haptic('tick'); set({ level: s().level + cfg.track.step }); } }, icon('plus', 18, 2.2))),
+      );
+    }
+
+    if (cfg.buttons.length) {
+      nodes.push(
+        h('div.field-label', h('span', L('Remote buttons', 'Botões do controle')), h('span', `${cfg.buttons.length}`)),
+        h('div.remote-grid', cfg.buttons.map((b) => h('button.remote-btn', {
+          onclick: (ev) => {
+            haptic('light');
+            const el = ev.currentTarget;
+            el.classList.remove('fired');
+            void el.offsetWidth;
+            el.classList.add('fired');
+            store.pressRemoteButton(id, b.id);
+          },
+        }, icon(b.icon || 'radio', 18), h('span', b.label)))),
+      );
+    } else if (!cfg.track.enabled) {
+      nodes.push(h('div.sheet-note', icon('remote', 20), L(
+        'No buttons configured yet. Open “Edit home…” to add buttons and link Smart Life Tap-to-Run scenes.',
+        'Nenhum botão configurado ainda. Abra “Editar casa…” para adicionar botões e vincular cenas Tap-to-Run do Smart Life.',
+      )));
+    }
+
+    if (cfg.hasPower || cfg.track.enabled) {
+      const syncBar = h('button.sync-bar', {
+        onclick: () => {
+          syncOnly = !syncOnly;
+          syncBar.classList.toggle('on', syncOnly);
+        },
+      }, icon('auto', 14), h('span', L('Adjust state without sending IR/RF', 'Ajustar estado sem enviar IR/RF')), h('span.switch'));
+      nodes.push(syncBar);
+    }
+
+    return {
+      nodes,
+      update() {
+        const r = s();
+        if (cfg.hasPower) powerBtn.classList.toggle('on', r.on);
+        const stateText = cfg.hasPower ? (r.on ? L('On', 'Ligado') : L('Off', 'Desligado')) : L('IR/RF Remote', 'Controle IR/RF');
+        sub.replaceChildren(roomName.get(cfg.room), ' · ', h('b', stateText));
+        if (big) big.set(r.level, cfg.hasPower && !r.on);
+        slider?.set(r.level);
       },
     };
   }
@@ -432,7 +776,7 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
         min: 2200, max: 6500, step: 100, value: s().temp, gradient: KELVIN_GRADIENT, compact: true, detent: 500,
         onInput: (v) => set({ on: true, temp: v }),
       });
-      nodes.push(h('div.field-label', h('span', 'Colour temperature'), kelvinLabel), h('div.slider-row', sliders.temp.el));
+      nodes.push(h('div.field-label', h('span', L('Colour temperature', 'Temperatura do branco')), kelvinLabel), h('div.slider-row', sliders.temp.el));
     }
     let swatches = [];
     let pad = null;
@@ -441,10 +785,12 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
       colorLabel = h('span');
       pad = createColorPad({ value: s().color, onInput: (c) => set({ on: true, color: c }) });
       swatches = SWATCHES.map((c) => h('button.swatch', { 'aria-label': `Colour ${c}`, vars: { '--sw': c }, onclick: () => { haptic('light'); set({ on: true, color: c }); } }));
-      nodes.push(h('div.field-label', h('span', 'Colour'), colorLabel), pad.el, h('div.swatches', swatches));
+      nodes.push(h('div.field-label', h('span', L('Colour', 'Cor')), colorLabel), pad.el, h('div.swatches', swatches));
     } else {
-      nodes.push(h('div.sheet-note', icon(cfg.type, 20),
-        `${roomName.get(cfg.room)} · drag across a light tile to dim it, or ${isPhone ? 'tap' : 'click'} the lamp in the 3D view to toggle.`));
+      nodes.push(h('div.sheet-note', icon(cfg.type, 20), L(
+        `${roomName.get(cfg.room)} · drag across a light tile to dim it, or ${isPhone ? 'tap' : 'click'} the lamp in the 3D view to toggle.`,
+        `${roomName.get(cfg.room)} · arraste o card de luz para ajustar o brilho ou clique na lâmpada no 3D para alternar.`,
+      )));
     }
 
     return {
@@ -452,14 +798,14 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
       update() {
         const l = s();
         powerBtn.classList.toggle('on', l.on);
-        sub.replaceChildren(roomName.get(cfg.room), ' · ', h('b', l.on ? 'On' : 'Off'));
+        sub.replaceChildren(roomName.get(cfg.room), ' · ', h('b', l.on ? L('On', 'Ligada') : L('Off', 'Desligada')));
         big.set(caps.includes('brightness') ? Math.round(l.brightness * 100) : l.on ? 100 : 0, !l.on);
         sliders.brightness?.set(Math.round(l.brightness * 100));
         sliders.temp?.set(l.temp);
         if (kelvinLabel) kelvinLabel.textContent = l.color ? '—' : `${l.temp} K`;
         swatches.forEach((el, i) => el.classList.toggle('selected', l.color?.toLowerCase() === SWATCHES[i]));
         pad?.set(l.color);
-        if (colorLabel) colorLabel.textContent = l.color ? l.color.toUpperCase() : 'White';
+        if (colorLabel) colorLabel.textContent = l.color ? l.color.toUpperCase() : L('White', 'Branco');
       },
     };
   }
@@ -478,10 +824,21 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
       const cfg = store.lightCfg.get(hit.id);
       const s = state.lights[hit.id];
       name = cfg.name; status = lightStatus(cfg, s); on = s.on; color = css(lightColor(s, tmp));
+    } else if (hit.kind === 'fan') {
+      const cfg = store.fanCfg.get(hit.id);
+      const s = state.fans[hit.id];
+      name = cfg.name; status = s.on ? `${L('Speed', 'Vel')} ${s.speed}/${cfg.levels}` : L('Off', 'Desligado'); on = s.on; color = '#4fd8d8';
+    } else if (hit.kind === 'remote') {
+      const cfg = store.remoteCfg.get(hit.id);
+      const s = state.remotes[hit.id];
+      name = cfg.name;
+      status = cfg.track.enabled ? `${cfg.track.label} ${s.level}${cfg.track.unit}` : (cfg.hasPower ? (s.on ? L('On', 'Ligado') : L('Off', 'Desligado')) : L('Remote', 'Controle'));
+      on = cfg.hasPower ? s.on : true; color = '#6ea8ff';
     } else {
       const cfg = store.acCfg.get(hit.id);
       const s = state.acs[hit.id];
-      name = cfg.name; status = s.on ? `${s.idle ? 'Idle' : MODE_LABEL[s.mode]} ${s.target}°` : 'Off'; on = s.on && !s.idle; color = MODE_COLORS[s.mode];
+      const modes = MODE_LABEL();
+      name = cfg.name; status = s.on ? `${s.idle ? L('Idle', 'Espera') : modes[s.mode]} ${s.target}°` : L('Off', 'Desligado'); on = s.on && !s.idle; color = MODE_COLORS[s.mode];
     }
     tooltip.replaceChildren(h('i.dot'), name, h('span', status));
     tooltip.classList.toggle('on', on);
@@ -499,6 +856,12 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
       if (!a.on) return NAVY.clone().multiplyScalar(0.8);
       if (a.mode === 'cool' || a.mode === 'heat' || a.mode === 'auto') return acTemperatureColor(a.target, store.acCfg.get(ui.sheet.id));
       return new THREE.Color(MODE_COLORS[a.mode]).multiplyScalar(0.38);
+    }
+    if (ui.sheet?.kind === 'fan') {
+      return state.fans[ui.sheet.id]?.on ? new THREE.Color('#134e59') : NAVY.clone().multiplyScalar(0.85);
+    }
+    if (ui.sheet?.kind === 'remote') {
+      return new THREE.Color('#1a3366');
     }
     const sum = new THREE.Color(0, 0, 0);
     let weight = 0;
@@ -519,12 +882,15 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
     const lights = Object.values(state.lights);
     const onCount = lights.filter((l) => l.on).length;
     const acsOn = Object.values(state.acs).filter((a) => a.on);
-    const anyOn = onCount > 0 || acsOn.length > 0;
+    const fansOn = Object.values(state.fans).filter((f) => f.on);
+    const anyOn = onCount > 0 || acsOn.length > 0 || fansOn.length > 0;
 
     homeSub.replaceChildren(
       h('span.live', { style: anyOn ? {} : { background: 'rgba(255,255,255,.25)', boxShadow: 'none' } }),
-      h('b', onCount ? `${onCount} of ${lights.length}` : 'No'), ' lights on',
-      acsOn.length ? ` · AC ${acsOn[0].target}°` : '');
+      h('b', onCount ? L(`${onCount} of ${lights.length}`, `${onCount} de ${lights.length}`) : L('No', 'Sem')),
+      L(' lights on', ' luzes acesas'),
+      acsOn.length ? ` · AC ${acsOn[0].target}°` : '',
+      fansOn.length ? ` · ${L('Fan', 'Vent.')} ${fansOn[0].speed}` : '');
     power.classList.toggle('on', anyOn);
 
     for (const [id, b] of sceneButtons) b.classList.toggle('active', state.scene === id);
@@ -538,7 +904,10 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
 
     const scoped = config.lights.filter(inScope);
     const scopedOn = scoped.filter((l) => state.lights[l.id].on).length;
-    listTitle.replaceChildren(h('b', ui.room === 'all' ? 'Whole home' : roomName.get(ui.room)), ` · ${scopedOn} of ${scoped.length} on`);
+    listTitle.replaceChildren(
+      h('b', ui.room === 'all' ? L('Whole home', 'Casa toda') : roomName.get(ui.room)),
+      L(` · ${scopedOn} of ${scoped.length} on`, ` · ${scopedOn} de ${scoped.length} acesas`),
+    );
 
     for (const t of tiles.values()) t.update();
     sheetView?.update();

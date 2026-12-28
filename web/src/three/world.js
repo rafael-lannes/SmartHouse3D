@@ -8,6 +8,8 @@ import { buildHouse } from './house.js';
 import { buildFurniture } from './furniture.js';
 import { LightUnit } from './lights.js';
 import { ACUnit } from './ac.js';
+import { FanUnit } from './fan.js';
+import { RemoteUnit } from './remote.js';
 
 export const STAGE_BG = '#0a0e1a';
 
@@ -45,7 +47,7 @@ export function createWorld(canvas, config, store, { onHover, onPick, background
 
   const house = buildHouse(config, camDir);
   scene.add(house.group);
-  scene.add(buildFurniture(config.furniture));
+  scene.add(buildFurniture(config.furniture, () => wake(4)));
 
   const lights = new Map();
   for (const cfg of config.lights) {
@@ -87,7 +89,28 @@ export function createWorld(canvas, config, store, { onHover, onPick, background
     acs.set(cfg.id, unit);
     scene.add(unit.group);
   }
-  const hitTargets = [...[...lights.values()].map((u) => u.hit), ...[...acs.values()].map((u) => u.hit), ...house.floors];
+
+  const fans = new Map();
+  for (const cfg of config.fans || []) {
+    const unit = new FanUnit(cfg, H);
+    fans.set(cfg.id, unit);
+    scene.add(unit.group);
+  }
+
+  const remotes = new Map();
+  for (const cfg of config.remotes || []) {
+    const unit = new RemoteUnit(cfg);
+    remotes.set(cfg.id, unit);
+    scene.add(unit.group);
+  }
+
+  const hitTargets = [
+    ...[...lights.values()].map((u) => u.hit),
+    ...[...acs.values()].map((u) => u.hit),
+    ...[...fans.values()].map((u) => u.hit),
+    ...[...remotes.values()].map((u) => u.hit),
+    ...house.floors,
+  ];
 
   // Night-time ambience: enough to read the model with every lamp off.
   scene.add(new THREE.HemisphereLight(0x8ea6ff, 0x0b0e17, 0.42));
@@ -198,19 +221,37 @@ export function createWorld(canvas, config, store, { onHover, onPick, background
 
   /* ---------- state sync ---------- */
 
+  function fanLightStates(cfg) {
+    return (cfg.lightIds || []).map((lid) => store.state.lights[lid]).filter(Boolean);
+  }
+
   function syncAll(opts = {}) {
     let i = 0;
     for (const [id, unit] of lights) {
       unit.apply(store.state.lights[id], { ...opts, delay: opts.stagger ? 0.25 + i++ * 0.06 : 0 });
     }
     for (const [id, unit] of acs) unit.apply(store.state.acs[id], opts);
+    for (const [id, unit] of fans) unit.apply(store.state.fans[id], opts, fanLightStates(unit.cfg));
+    for (const [id, unit] of remotes) unit.apply(store.state.remotes[id], opts);
     wake();
   }
 
   const unsubscribe = store.on((change) => {
     if (change.type === 'tick') return;
-    if (change.type === 'light') lights.get(change.id).apply(store.state.lights[change.id]);
-    else if (change.type === 'ac') acs.get(change.id).apply(store.state.acs[change.id]);
+    if (change.type === 'light') {
+      const unit = lights.get(change.id);
+      unit?.apply(store.state.lights[change.id]);
+      if (unit?.cfg.fanId) {
+        const fanUnit = fans.get(unit.cfg.fanId);
+        fanUnit?.apply(store.state.fans[fanUnit.id], {}, fanLightStates(fanUnit.cfg));
+      }
+    }
+    else if (change.type === 'ac') acs.get(change.id)?.apply(store.state.acs[change.id]);
+    else if (change.type === 'fan') {
+      const fanUnit = fans.get(change.id);
+      fanUnit?.apply(store.state.fans[change.id], {}, fanLightStates(fanUnit.cfg));
+    }
+    else if (change.type === 'remote') remotes.get(change.id)?.apply(store.state.remotes[change.id]);
     else syncAll();
     wake();
   });
@@ -234,7 +275,11 @@ export function createWorld(canvas, config, store, { onHover, onPick, background
   }
 
   function unitOf(t) {
-    return t?.kind === 'light' ? lights.get(t.id) : t?.kind === 'ac' ? acs.get(t.id) : null;
+    if (t?.kind === 'light') return lights.get(t.id);
+    if (t?.kind === 'ac') return acs.get(t.id);
+    if (t?.kind === 'fan') return fans.get(t.id);
+    if (t?.kind === 'remote') return remotes.get(t.id);
+    return null;
   }
 
   function screenAnchor(t) {
@@ -350,6 +395,8 @@ export function createWorld(canvas, config, store, { onHover, onPick, background
     let active = updateRig(dt);
     for (const unit of lights.values()) active = unit.update(dt) || active;
     for (const unit of acs.values()) active = unit.update(dt) || active;
+    for (const unit of fans.values()) active = unit.update(dt) || active;
+    for (const unit of remotes.values()) active = unit.update(dt) || active;
     if (shadowFrames > 0) { renderer.shadowMap.needsUpdate = true; shadowFrames--; active = true; }
     if (active || awake > 0) {
       composer.render(dt);
@@ -380,6 +427,8 @@ export function createWorld(canvas, config, store, { onHover, onPick, background
   const world = {
     lights,
     acs,
+    fans,
+    remotes,
     // For the dev console and scripted checks (HOUSE_EVAL_DIR): the three.js objects behind the view.
     get debug() { return { scene, renderer, camera, composer, render: () => wake(4) }; },
 
@@ -432,6 +481,8 @@ export function createWorld(canvas, config, store, { onHover, onPick, background
         updateRig(0.05);
         for (const unit of lights.values()) unit.update(0.05);
         for (const unit of acs.values()) unit.update(0.05);
+        for (const unit of fans.values()) unit.update(0.05);
+        for (const unit of remotes.values()) unit.update(0.05);
       }
       renderer.shadowMap.needsUpdate = true;
       composer.render(0);

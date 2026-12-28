@@ -2,11 +2,14 @@
 // know about the apartment comes from this one document, so swapping the file swaps the home.
 
 const LIGHT_TYPES = ['ceiling', 'pendant', 'spots', 'floor', 'table', 'strip'];
+const AC_STYLES = ['split', 'window'];
 const WALLS = ['north', 'south', 'east', 'west'];
 
 export class ConfigError extends Error {}
 
 export const LIGHT_KINDS = LIGHT_TYPES;
+export const AC_KINDS = AC_STYLES;
+export const REMOTE_ICONS = ['remote', 'tv', 'radio', 'fan', 'ac', 'plug', 'door', 'sparkles'];
 
 // A lamp or an AC is real when it is linked to a device of a connected platform:
 // `link: { service, id }` (Home Assistant, Philips Hue, Apple Home) or, for Smart Life,
@@ -99,7 +102,78 @@ export function normalize(raw) {
     need(roomIds.has(a.room), `AC "${a.id}" refers to unknown room "${a.room}"`);
     need(isPoint(a.pos), `AC "${a.id}" needs "pos": [x, z]`);
     need(WALLS.includes(a.wall), `AC "${a.id}" needs "wall": one of ${WALLS.join(', ')}`);
-    return { ...a, name: a.name || a.id, y: a.y ?? 2.2, min: a.min ?? 16, max: a.max ?? 30 };
+    const style = AC_STYLES.includes(a.style) ? a.style : 'split';
+    return {
+      ...a,
+      name: a.name || a.id,
+      style,
+      y: a.y ?? (style === 'window' ? 1.35 : 2.2),
+      min: a.min ?? 16,
+      max: a.max ?? 30,
+      irButtons: a.irButtons || null,
+    };
+  });
+
+  const lightMap = new Map(lights.map((l) => [l.id, l]));
+  const fans = (raw.fans || []).map((f) => {
+    unique(f.id, 'A ceiling fan');
+    need(roomIds.has(f.room), `Fan "${f.id}" refers to unknown room "${f.room}"`);
+    need(isPoint(f.pos), `Fan "${f.id}" needs "pos": [x, z]`);
+    const levels = Math.max(1, Math.min(10, Math.round(Number(f.levels) || 3)));
+    const lightIds = [...new Set((Array.isArray(f.lightIds) ? f.lightIds : []).filter((id) => lightMap.has(id)))];
+    for (const lid of lightIds) {
+      const l = lightMap.get(lid);
+      l.fanId = f.id;
+      l.pos = [...f.pos];
+    }
+    return {
+      ...f,
+      name: f.name || f.id,
+      y: f.y ?? null,
+      levels,
+      hasLight: f.hasLight !== false,
+      hasReverse: f.hasReverse !== false,
+      lightIds,
+      actions: f.actions || {},
+    };
+  });
+
+  const remotes = (raw.remotes || []).map((r) => {
+    unique(r.id, 'A remote');
+    need(roomIds.has(r.room), `Remote "${r.id}" refers to unknown room "${r.room}"`);
+    need(isPoint(r.pos), `Remote "${r.id}" needs "pos": [x, z]`);
+    const tr = r.track || {};
+    const min = Number.isFinite(Number(tr.min)) ? Number(tr.min) : 0;
+    const max = Number.isFinite(Number(tr.max)) ? Number(tr.max) : 10;
+    const step = Math.max(1, Number(tr.step) || 1);
+    const defVal = Number.isFinite(Number(tr.default)) ? Number(tr.default) : min;
+    return {
+      ...r,
+      name: r.name || r.id,
+      y: r.y ?? 0.85,
+      icon: r.icon || 'remote',
+      hasPower: r.hasPower !== false,
+      powerActions: r.powerActions || {},
+      track: {
+        enabled: Boolean(tr.enabled),
+        label: tr.label || 'Nível',
+        unit: tr.unit || '',
+        min,
+        max: Math.max(min + step, max),
+        step,
+        default: Math.min(Math.max(min, defVal), Math.max(min + step, max)),
+        upAction: tr.upAction || null,
+        downAction: tr.downAction || null,
+      },
+      buttons: Array.isArray(r.buttons)
+        ? r.buttons.map((b, i) => ({
+            id: b.id || `btn-${i + 1}`,
+            label: b.label || `Botão ${i + 1}`,
+            icon: b.icon || 'radio',
+            action: b.action || null,
+          }))
+        : [],
+    };
   });
 
   const scenes = (raw.scenes || []).map((s) => {
@@ -123,6 +197,8 @@ export function normalize(raw) {
     furniture: raw.furniture || [],
     lights,
     acs,
+    fans,
+    remotes,
     scenes,
     bounds: { minX, minZ, maxX, maxZ },
   };

@@ -57,7 +57,7 @@ public interface ISharedConnection
     void Adopt(JsonObject? shared);
 }
 
-public enum DeviceKind { Light, Ac, Sensor }
+public enum DeviceKind { Light, Ac, Sensor, Fan, Remote }
 
 public static class DeviceKinds
 {
@@ -65,12 +65,16 @@ public static class DeviceKinds
     {
         DeviceKind.Light => "light",
         DeviceKind.Ac => "ac",
+        DeviceKind.Fan => "fan",
+        DeviceKind.Remote => "remote",
         _ => "sensor",
     };
 
     public static DeviceKind Parse(string? name) => name switch
     {
         "ac" => DeviceKind.Ac,
+        "fan" => DeviceKind.Fan,
+        "remote" => DeviceKind.Remote,
         "sensor" => DeviceKind.Sensor,
         _ => DeviceKind.Light,
     };

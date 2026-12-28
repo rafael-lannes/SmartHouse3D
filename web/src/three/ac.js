@@ -31,21 +31,47 @@ export class ACUnit {
     this.group.rotation.y = WALL_ROT[cfg.wall];
 
     const body = new THREE.Group();
-    body.position.z = 0.1 + 0.105; // sit on the inner face of the wall
+    const isWindow = cfg.style === 'window';
     const shell = mat('#f3f4f6', { rough: 0.35 });
+    const darkGrill = mat('#1d2129', { rough: 0.65 });
     this.led = new THREE.MeshStandardMaterial({ color: '#30343c', emissive: '#000000', roughness: 0.4 });
-    this.flap = box(0.8, 0.012, 0.075, mat('#e3e5e9', { rough: 0.35 }), { r: 0.004 });
     this.flapPivot = new THREE.Group();
-    this.flapPivot.position.set(0, -0.145, 0.03);
-    this.flap.position.set(0, -0.006, 0.0375);
-    this.flapPivot.add(this.flap);
-    body.add(
-      at(box(0.94, 0.29, 0.21, shell, { r: 0.05 }), 0, -0.145, 0),
-      at(box(0.82, 0.03, 0.09, mat('#17191d', { rough: 0.6 }), { r: 0.006 }), 0, -0.16, 0.055),
-      at(box(0.9, 0.004, 0.006, mat('#c9ccd2'), { r: 0 }), 0, 0.02, 0.105),
-      at(box(0.085, 0.022, 0.006, this.led, { r: 0.003 }), 0.34, -0.06, 0.105),
-      this.flapPivot,
-    );
+
+    if (isWindow) {
+      // Classic window AC unit embedded into the wall with intake grill + side discharge + display panel.
+      body.position.z = 0.04;
+      this.flap = box(0.24, 0.014, 0.05, mat('#e3e5e9', { rough: 0.35 }), { r: 0.004 });
+      this.flapPivot.position.set(0.18, -0.06, 0.14);
+      this.flap.position.set(0, -0.006, 0.025);
+      this.flapPivot.add(this.flap);
+      body.add(
+        // Outer sleeve protruding slightly both sides of the wall (centered vertically around y = -0.12)
+        at(box(0.68, 0.44, 0.42, mat('#cfd4dc', { rough: 0.5 }), { r: 0.02 }), 0, -0.34, -0.08),
+        // Front faceplate inside the room
+        at(box(0.7, 0.46, 0.08, shell, { r: 0.025 }), 0, -0.35, 0.12),
+        // Left intake louvers
+        at(box(0.36, 0.34, 0.02, darkGrill, { r: 0.008 }), -0.12, -0.29, 0.155),
+        // Right top discharge vent
+        at(box(0.24, 0.13, 0.02, darkGrill, { r: 0.008 }), 0.18, -0.09, 0.155),
+        // Right lower control panel + status LED
+        at(box(0.24, 0.17, 0.015, mat('#242934', { rough: 0.45 }), { r: 0.008 }), 0.18, -0.28, 0.158),
+        at(box(0.11, 0.032, 0.008, this.led, { r: 0.004 }), 0.18, -0.20, 0.168),
+        this.flapPivot,
+      );
+    } else {
+      body.position.z = 0.1 + 0.105; // sit on the inner face of the wall
+      this.flap = box(0.8, 0.012, 0.075, mat('#e3e5e9', { rough: 0.35 }), { r: 0.004 });
+      this.flapPivot.position.set(0, -0.145, 0.03);
+      this.flap.position.set(0, -0.006, 0.0375);
+      this.flapPivot.add(this.flap);
+      body.add(
+        at(box(0.94, 0.29, 0.21, shell, { r: 0.05 }), 0, -0.145, 0),
+        at(box(0.82, 0.03, 0.09, mat('#17191d', { rough: 0.6 }), { r: 0.006 }), 0, -0.16, 0.055),
+        at(box(0.9, 0.004, 0.006, mat('#c9ccd2'), { r: 0 }), 0, 0.02, 0.105),
+        at(box(0.085, 0.022, 0.006, this.led, { r: 0.003 }), 0.34, -0.06, 0.105),
+        this.flapPivot,
+      );
+    }
     body.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     this.group.add(body);
     this.body = body;

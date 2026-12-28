@@ -429,7 +429,108 @@ html.native .card { width: auto; height: auto; box-shadow:
 .tile.dragging .tile-level { transition: opacity 200ms; height: 4px; }
 .tile.dimmable { cursor: ew-resize; }
 
-.tile.ac { grid-column: 1 / -1; cursor: pointer; }
+.tile.ac, .tile.fan, .tile.remote { grid-column: 1 / -1; cursor: pointer; }
+.tile.fan.on .bubble, .tile.remote.on .bubble { color: #06162c; }
+.tile.fan.on .mini-power, .tile.remote.on .mini-power { background: var(--c); color: #06162c; box-shadow: 0 0 18px -4px var(--c); }
+.tile.fan:not(.on) .stepper .value { color: var(--faint); }
+
+.bubble.spinning .icon { animation: spin-cw 1.3s linear infinite; }
+.bubble.spinning.reverse .icon { animation-name: spin-ccw; }
+@keyframes spin-cw { to { transform: rotate(360deg); } }
+@keyframes spin-ccw { to { transform: rotate(-360deg); } }
+
+.mini-aux {
+  flex: none;
+  width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--muted);
+  transition: background 220ms, color 220ms, transform 240ms var(--spring), box-shadow 260ms;
+}
+@media (hover: hover) { .mini-aux:hover { background: rgba(255, 255, 255, 0.16); color: var(--text); } }
+.mini-aux:active { transform: scale(0.88); }
+.mini-aux.on { background: var(--bulb-c, #ffd480); color: #241503; box-shadow: 0 0 14px -3px var(--bulb-c, #ffd480); }
+
+.big-spacer { flex: 1; }
+.fan-bulbs { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; max-height: 140px; overflow-y: auto; }
+.fan-bulb {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 11px; border-radius: 13px; cursor: pointer;
+  background: var(--glass); border: 1px solid var(--line);
+  transition: background 180ms, border-color 180ms;
+}
+.fan-bulb:hover { background: var(--glass-hi); }
+.fan-bulb.on {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--c) 24%, transparent), color-mix(in srgb, var(--c) 7%, transparent));
+  border-color: color-mix(in srgb, var(--c) 45%, transparent);
+}
+.fan-bulb-dot {
+  width: 11px; height: 11px; border-radius: 50%; flex: none;
+  background: rgba(255, 255, 255, 0.2);
+  transition: background 200ms, box-shadow 200ms;
+}
+.fan-bulb.on .fan-bulb-dot { background: var(--c); box-shadow: 0 0 10px var(--c); }
+.fan-bulb-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.fan-bulb-text b { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fan-bulb-sub { font-size: 11px; color: var(--muted); flex: none; }
+
+.speed-pills {
+  display: flex; gap: 8px; margin-top: 14px; flex: none;
+}
+.speed-pill {
+  flex: 1; height: 38px; border-radius: 13px;
+  font-size: 13.5px; font-weight: 650; font-variant-numeric: tabular-nums;
+  background: var(--glass); border: 1px solid var(--line); color: var(--muted);
+  transition: background 200ms, border-color 200ms, color 200ms, transform 220ms var(--spring);
+}
+@media (hover: hover) { .speed-pill:hover { background: var(--glass-hi); color: var(--text); } }
+.speed-pill:active { transform: scale(0.93); }
+.speed-pill.active {
+  background: rgba(79, 216, 216, 0.24);
+  border-color: rgba(79, 216, 216, 0.65);
+  color: #eaffff;
+}
+
+.track-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 32px; padding: 0 12px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; color: var(--muted);
+  background: var(--glass); border: 1px solid var(--line);
+}
+
+.remote-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+  margin-top: 10px; max-height: 180px; overflow-y: auto; padding-right: 2px;
+}
+.remote-btn {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  min-height: 62px; padding: 8px 6px; border-radius: 15px;
+  background: var(--glass); border: 1px solid var(--line); color: var(--text);
+  font-size: 11.5px; font-weight: 600; text-align: center;
+  transition: background 180ms, border-color 180ms, transform 220ms var(--spring);
+}
+.remote-btn .icon { color: #8cbcff; }
+@media (hover: hover) { .remote-btn:hover { background: var(--glass-hi); border-color: rgba(130, 180, 255, 0.4); } }
+.remote-btn:active { transform: scale(0.92); }
+.remote-btn.fired { animation: remote-pulse 420ms ease-out; }
+@keyframes remote-pulse {
+  0% { background: rgba(110, 168, 255, 0.45); border-color: rgba(140, 195, 255, 0.85); }
+  100% { background: var(--glass); border-color: var(--line); }
+}
+
+.sync-bar {
+  margin-top: 12px; height: 38px; padding: 0 10px 0 12px; border-radius: 13px;
+  display: flex; align-items: center; gap: 8px; width: 100%; flex: none;
+  font-size: 12px; font-weight: 600; color: var(--muted);
+  background: rgba(255, 255, 255, 0.04); border: 1px dashed rgba(255, 255, 255, 0.14);
+  transition: background 200ms, border-color 200ms, color 200ms;
+}
+.sync-bar > span:nth-child(2) { flex: 1; text-align: left; }
+.sync-bar.on {
+  background: rgba(255, 196, 70, 0.14);
+  border-color: rgba(255, 196, 70, 0.5);
+  color: #ffe3a6;
+}
 .stepper { display: flex; align-items: center; gap: 2px; flex: none; }
 .stepper button {
   width: 28px; height: 28px; border-radius: 10px;

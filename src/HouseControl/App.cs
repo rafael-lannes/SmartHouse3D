@@ -43,7 +43,7 @@ internal sealed partial class App : ApplicationContext
         _instance = instance;
         _plans = new PlanStore();
         Log.Start(_plans.Directory);
-        Log.Write($"House Control {Version} starting, data in {_plans.Directory}");
+        Log.Write($"SmartHouse3D {Version} starting, data in {_plans.Directory}");
         _settings = new AppSettings(_plans.Directory);
         _windows = new AppSettingsStore(_plans.Directory);
         _hub = CreateHub();
@@ -170,10 +170,15 @@ internal sealed partial class App : ApplicationContext
 
     // MARK: Boot payloads
 
+    private bool IsPt => _settings.ResolvedLanguage == "pt-BR";
+    private string T(string en, string pt) => IsPt ? pt : en;
+
     private JsonObject BootPayload()
     {
         var boot = _plans.BootPayload();
         AddConnections(boot);
+        boot["language"] = _settings.ResolvedLanguage;
+        boot["languageSetting"] = _settings.Language;
         if (_editorSection != null) boot["section"] = _editorSection;
         switch (Environment.GetEnvironmentVariable("HOUSE_OPEN_EDITOR"))
         {
@@ -190,6 +195,7 @@ internal sealed partial class App : ApplicationContext
     private JsonObject IslandBoot()
     {
         var boot = _plans.BootPayload();
+        boot["language"] = _settings.ResolvedLanguage;
         boot["island"] = _island?.BootInfo ?? new JsonObject();
         return boot;
     }
@@ -197,6 +203,7 @@ internal sealed partial class App : ApplicationContext
     private JsonObject WidgetBoot()
     {
         var boot = _plans.BootPayload();
+        boot["language"] = _settings.ResolvedLanguage;
         boot["island"] = new JsonObject { ["desk"] = true, ["locked"] = _settings.WidgetLocked, ["notchHeight"] = 30, ["notchWidth"] = 190 };
         return boot;
     }
@@ -229,7 +236,10 @@ internal sealed partial class App : ApplicationContext
                 break;
             case "command":
                 _ = Answer(host, message, _hub.CommandAsync(message));
-                break;
+                return;
+            case "action":
+                _ = Answer(host, message, _hub.TriggerActionAsync(message));
+                return;
             case "widgets":
                 if (host == _panel.Host && message.Obj("snapshot") is { } snapshot)
                 {
@@ -320,10 +330,10 @@ internal sealed partial class App : ApplicationContext
         var lights = (int)(_summary.Num("lightsOn") ?? 0);
         var total = (int)(_summary.Num("lightsTotal") ?? 0);
         var ac = (int)(_summary.Num("acOn") ?? 0);
-        var tip = "House Control";
-        if (total > 0) tip += lights > 0 ? $"\n{lights} of {total} lights on" : "\nAll lights off";
+        var tip = "SmartHouse3D";
+        if (total > 0) tip += lights > 0 ? T($"\n{lights} of {total} lights on", $"\n{lights} de {total} luzes acesas") : T("\nAll lights off", "\nTodas as luzes apagadas");
         if (ac > 0 && _summary.Num("acTarget") is { } target) tip += $" · AC {target:0}°";
-        if (AgentLive) tip += "\nAI Access is live";
+        if (AgentLive) tip += T("\nAI Access is live", "\nAcesso de IA ativo");
         _tray.Update(lights, ac > 0, _settings.TrayBadge, AgentLive, tip);
     }
 
@@ -331,41 +341,43 @@ internal sealed partial class App : ApplicationContext
     {
         _panel.Hide();
         var menu = new TrayMenu();
-        menu.Add("Open House Control", () => TogglePanel(null), isDefault: true);
+        menu.Add(T("Open SmartHouse3D", "Abrir SmartHouse3D"), () => TogglePanel(null), isDefault: true);
         var scenes = _snapshot?.Arr("scenes")?.OfType<JsonObject>().ToList() ?? [];
         if (scenes.Count > 0)
         {
             var current = _snapshot.Str("scene");
-            menu.Submenu("Scenes", scenes.Select<JsonObject, (string, bool, Action?)>(s => (s.Str("name") ?? s.Str("id") ?? "Scene",
+            menu.Submenu(T("Scenes", "Cenas"), scenes.Select<JsonObject, (string, bool, Action?)>(s => (s.Str("name") ?? s.Str("id") ?? T("Scene", "Cena"),
                 s.Str("id") == current,
                 (Action?)(() => WidgetAction(new JsonObject { ["kind"] = "scene", ["id"] = s.Str("id") })))));
         }
         var lightsOn = (int)(_summary.Num("lightsOn") ?? 0);
-        menu.Add(lightsOn > 0 ? "Turn All Lights Off" : "Turn All Lights On",
+        menu.Add(lightsOn > 0 ? T("Turn All Lights Off", "Desligar todas as luzes") : T("Turn All Lights On", "Ligar todas as luzes"),
             () => WidgetAction(new JsonObject { ["kind"] = "allLights", ["on"] = lightsOn == 0 }));
         menu.Separator();
-        menu.Add("Edit Home…", () => ShowEditor(null));
-        menu.Add("Load Floor Plan…", LoadPlan);
-        menu.Add("Show Island", () => ChangeSetting("islandEnabled", JsonValue.Create(!_settings.IslandEnabled)), _settings.IslandEnabled);
-        menu.Add("Desktop Widget", () => ChangeSetting("widgetEnabled", JsonValue.Create(!_settings.WidgetEnabled)), _settings.WidgetEnabled);
+        menu.Add(T("Edit Home…", "Editar casa…"), () => ShowEditor(null));
+        menu.Add(T("Load Floor Plan…", "Carregar planta…"), LoadPlan);
+        menu.Add(T("Show Island", "Mostrar Ilha"), () => ChangeSetting("islandEnabled", JsonValue.Create(!_settings.IslandEnabled)), _settings.IslandEnabled);
+        menu.Add(T("Desktop Widget", "Widget na área de trabalho"), () => ChangeSetting("widgetEnabled", JsonValue.Create(!_settings.WidgetEnabled)), _settings.WidgetEnabled);
         var startup = StartWithWindows.State;
-        menu.Add(startup == "disabled" ? "Start with Windows (off in Task Manager)" : "Start with Windows",
+        menu.Add(startup == "disabled"
+            ? T("Start with Windows (off in Task Manager)", "Iniciar com o Windows (desativado no Gerenciador)")
+            : T("Start with Windows", "Iniciar com o Windows"),
             () => SetStartWithWindows(startup != "on"), startup == "on");
-        menu.Add("Pair Phone…", PairPhone);
-        foreach (var phone in _sync.ConnectedDevices) menu.Add($"{phone} is connected", PairPhone, isChecked: true);
-        menu.Add(AgentLive ? "AI Access — Live" : "AI Access…", OpenAgent);
-        if (AgentLive) menu.Add("Stop AI Access", StopAgent);
+        menu.Add(T("Pair Phone…", "Parear celular…"), PairPhone);
+        foreach (var phone in _sync.ConnectedDevices) menu.Add(T($"{phone} is connected", $"{phone} conectado"), PairPhone, isChecked: true);
+        menu.Add(AgentLive ? T("AI Access — Live", "Acesso de IA — Ativo") : T("AI Access…", "Acesso de IA…"), OpenAgent);
+        if (AgentLive) menu.Add(T("Stop AI Access", "Parar Acesso de IA"), StopAgent);
         menu.Separator();
-        menu.Add("Settings…", () => ShowSettings());
-        menu.Submenu("About House Control", [
-            ($"House Control {Version}", false, null),
-            ("Source Code on GitHub", false, () => WebHost.OpenExternally(About.Source)),
-            ("Report a Problem", false, () => WebHost.OpenExternally(About.Issues)),
-            ("Reveal Plan File", false, RevealPlan),
-            ("Reveal Device Log", false, RevealLog),
+        menu.Add(T("Settings…", "Configurações…"), () => ShowSettings());
+        menu.Submenu(T("About SmartHouse3D", "Sobre o SmartHouse3D"), [
+            ($"SmartHouse3D {Version}", false, null),
+            (T("Source Code on GitHub", "Código-fonte no GitHub"), false, () => WebHost.OpenExternally(About.Source)),
+            (T("Report a Problem", "Reportar um problema"), false, () => WebHost.OpenExternally(About.Issues)),
+            (T("Reveal Plan File", "Mostrar arquivo da planta"), false, RevealPlan),
+            (T("Reveal Device Log", "Mostrar log de dispositivos"), false, RevealLog),
         ]);
-        menu.Add("Reload", ReloadAll);
-        menu.Add("Quit House Control", Quit);
+        menu.Add(T("Reload", "Recarregar"), ReloadAll);
+        menu.Add(T("Quit SmartHouse3D", "Sair do SmartHouse3D"), Quit);
         menu.Show(_tray.Handle, at);
     }
 
@@ -375,20 +387,20 @@ internal sealed partial class App : ApplicationContext
     private void UpdateJumpList(bool force = false)
     {
         var scenes = _snapshot?.Arr("scenes")?.OfType<JsonObject>()
-            .Select(s => (Id: s.Str("id") ?? "", Name: s.Str("name") ?? s.Str("id") ?? "Scene"))
+            .Select(s => (Id: s.Str("id") ?? "", Name: s.Str("name") ?? s.Str("id") ?? T("Scene", "Cena")))
             .Where(s => s.Id.Length > 0 && !s.Id.Contains('"'))
             .ToList() ?? [];
-        var key = string.Join("|", scenes.Select(s => $"{s.Id}={s.Name}"));
+        var key = _settings.ResolvedLanguage + "|" + string.Join("|", scenes.Select(s => $"{s.Id}={s.Name}"));
         if (!force && key == _jumpListKey) return;
         _jumpListKey = key;
-        JumpList.Apply("Scenes",
-            scenes.Select(s => new JumpList.Entry(s.Name, $"--scene \"{s.Id}\"", $"Set every light and AC for “{s.Name}”")).ToList(),
+        JumpList.Apply(T("Scenes", "Cenas"),
+            scenes.Select(s => new JumpList.Entry(s.Name, $"--scene \"{s.Id}\"", T($"Set every light and AC for “{s.Name}”", $"Aplicar luzes e AC da cena “{s.Name}”"))).ToList(),
             [
-                new JumpList.Entry("Open the panel", "--open", "Your home in 3D, its lights and air conditioners"),
-                new JumpList.Entry("Turn all lights off", "--all-off", "Switches every light of the home off"),
+                new JumpList.Entry(T("Open the panel", "Abrir painel"), "--open", T("Your home in 3D, its lights and air conditioners", "Sua casa em 3D e todos os controles")),
+                new JumpList.Entry(T("Turn all lights off", "Desligar todas as luzes"), "--all-off", T("Switches every light of the home off", "Apaga todas as luzes da casa")),
                 null,
-                new JumpList.Entry("Edit home…", "--edit", "Rooms, furniture, lamps, ACs and their real devices"),
-                new JumpList.Entry("Settings…", "--settings", "The island, the widget, connections and more"),
+                new JumpList.Entry(T("Edit home…", "Editar casa…"), "--edit", T("Rooms, furniture, lamps, ACs and their real devices", "Cômodos, móveis e dispositivos")),
+                new JumpList.Entry(T("Settings…", "Configurações…"), "--settings", T("The island, the widget, connections and more", "Ilha, widget, idioma, conexões e mais")),
             ]);
     }
 
@@ -504,7 +516,7 @@ internal sealed partial class App : ApplicationContext
         if (_editor is null)
         {
             var host = Attach(new WebHost("editor", BootPayload));
-            _editor = new PageWindow(host, "House Control — Edit Home", new Size(1240, 800), new Size(980, 640), _windows, "editor");
+            _editor = new PageWindow(host, T("SmartHouse3D — Edit Home", "SmartHouse3D — Editar Casa"), new Size(1240, 800), new Size(980, 640), _windows, "editor");
             _editor.FormClosed += (_, _) => _editor = null;
             _ = Start(_editor.InitializeAsync(), "editor");
         }
@@ -520,11 +532,12 @@ internal sealed partial class App : ApplicationContext
             var host = Attach(new WebHost("settings", () =>
             {
                 var boot = _plans.BootPayload();
+                boot["language"] = _settings.ResolvedLanguage;
                 boot["settings"] = SettingsState();
                 if (pane != null) boot["pane"] = pane;
                 return boot;
             }));
-            _settingsWindow = new PageWindow(host, "House Control Settings", new Size(860, 640), new Size(680, 480), _windows, "settings");
+            _settingsWindow = new PageWindow(host, T("SmartHouse3D Settings", "Configurações — SmartHouse3D"), new Size(860, 640), new Size(680, 480), _windows, "settings");
             _settingsWindow.FormClosed += (_, _) => _settingsWindow = null;
             _ = Start(_settingsWindow.InitializeAsync(), "settings");
         }
@@ -547,12 +560,12 @@ internal sealed partial class App : ApplicationContext
         state["displays"] = new JsonArray(Placement.All.Select((s, i) => (JsonNode)new JsonObject
         {
             ["id"] = s.Primary ? "" : s.Device,
-            ["name"] = $"Display {i + 1}{(s.Primary ? " (main)" : "")} · {s.Bounds.Width}×{s.Bounds.Height}",
+            ["name"] = $"{T("Display", "Monitor")} {i + 1}{(s.Primary ? T(" (main)", " (principal)") : "")} · {s.Bounds.Width}×{s.Bounds.Height}",
         }).ToArray());
         var plans = new JsonArray();
-        if (_plans.HasCustomPlan) plans.Add(new JsonObject { ["id"] = "custom", ["name"] = _plans.CustomPlanName ?? "My home" });
-        plans.Add(new JsonObject { ["id"] = "home", ["name"] = "Demo · Apartment" });
-        plans.Add(new JsonObject { ["id"] = "studio", ["name"] = "Demo · Studio" });
+        if (_plans.HasCustomPlan) plans.Add(new JsonObject { ["id"] = "custom", ["name"] = _plans.CustomPlanName ?? T("My home", "Minha casa") });
+        plans.Add(new JsonObject { ["id"] = "home", ["name"] = T("Demo · Apartment", "Demo · Apartamento") });
+        plans.Add(new JsonObject { ["id"] = "studio", ["name"] = T("Demo · Studio", "Demo · Estúdio") });
         state["plans"] = plans;
         state["activePlan"] = _plans.ActivePlan;
         state["services"] = _hub.ServicesInfo;
@@ -606,6 +619,15 @@ internal sealed partial class App : ApplicationContext
                 break;
             case "trayBadge":
                 RefreshTray();
+                break;
+            case "language":
+                RefreshTray();
+                UpdateJumpList(force: true);
+                if (_editor != null) { _editor.Text = T("SmartHouse3D — Edit Home", "SmartHouse3D — Editar Casa"); _editor.Host.Load(); }
+                if (_settingsWindow != null) _settingsWindow.Text = T("SmartHouse3D Settings", "Configurações — SmartHouse3D");
+                _panel.Host.Load();
+                _island?.Host.Load();
+                _widget?.Host.Load();
                 break;
         }
         RefreshSettings();
@@ -805,7 +827,7 @@ internal sealed partial class App : ApplicationContext
         {
             later.Dispose();
             StopSync();
-            Log.Write("House Control quit");
+            Log.Write("SmartHouse3D quit");
             // Everything worth keeping is on disk by now. Once a WebView2 has lived in a regular
             // window, Windows' own messaging fails while the process unloads (0xC0000602, in
             // CoreMessaging), so the process ends here instead of unwinding.
@@ -836,12 +858,13 @@ internal sealed partial class App : ApplicationContext
     }
 }
 
-/// <summary>Where to find House Control.</summary>
+/// <summary>Where to find SmartHouse3D.</summary>
 internal static class About
 {
-    public const string Developer = "0xProbability";
-    public const string Source = "https://github.com/0xProbabillity/house-control-windows";
-    public const string Issues = "https://github.com/0xProbabillity/house-control-windows/issues";
-    public const string Releases = "https://github.com/0xProbabillity/house-control-windows/releases";
+    public const string Developer = "Rafael Lannes";
+    public const string Source = "https://github.com/rafael-lannes/SmartHouse3D";
+    public const string Issues = "https://github.com/rafael-lannes/SmartHouse3D/issues";
+    public const string Releases = "https://github.com/rafael-lannes/SmartHouse3D/releases";
+    public const string Upstream = "https://github.com/0xProbabillity/house-control-windows";
     public const string MacApp = "https://github.com/0xProbabillity/house-control";
 }

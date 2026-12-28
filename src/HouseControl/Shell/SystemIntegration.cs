@@ -11,7 +11,7 @@ internal static class StartWithWindows
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-    private const string Name = "House Control";
+    private const string Name = "SmartHouse3D";
 
     private static string Command => $"\"{Environment.ProcessPath}\" --background";
 

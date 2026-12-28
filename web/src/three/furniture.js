@@ -2,6 +2,7 @@
 // centred on its footprint and facing +z; the plan's "rot" turns it from there.
 import * as THREE from 'three';
 import { box, cyl, mat, at, rng } from './kit.js';
+import { L } from '../i18n.js';
 
 const WOOD = '#a98459';
 const DARK_WOOD = '#5a4334';
@@ -61,6 +62,188 @@ function doorLines(width, height, y, z, count, material) {
   for (let i = 1; i < count; i++) out.push(at(box(0.008, height, 0.006, material, { r: 0 }), -width / 2 + (width / count) * i, y, z));
   return out;
 }
+
+function pictureTexture(imageSrc, onUpdate) {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const g = c.getContext('2d', { willReadFrequently: true });
+
+  // Stylish default minimalist sunset/geometric art when no custom image is set.
+  const drawFallback = () => {
+    const grad = g.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0, '#1d2d4e');
+    grad.addColorStop(0.55, '#435b8a');
+    grad.addColorStop(1, '#d98f64');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 512, 512);
+    g.fillStyle = '#f5d2a4';
+    g.beginPath();
+    g.arc(330, 185, 68, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#1d273b';
+    g.beginPath();
+    g.moveTo(0, 512);
+    g.lineTo(0, 355);
+    g.lineTo(155, 255);
+    g.lineTo(310, 375);
+    g.lineTo(430, 290);
+    g.lineTo(512, 345);
+    g.lineTo(512, 512);
+    g.closePath();
+    g.fill();
+  };
+  drawFallback();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+
+  if (imageSrc && typeof imageSrc === 'string') {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const iw = img.naturalWidth || img.width;
+      const ih = img.naturalHeight || img.height;
+      if (iw > 0 && ih > 0) {
+        g.clearRect(0, 0, c.width, c.height);
+        g.drawImage(img, 0, 0, c.width, c.height);
+        tex.needsUpdate = true;
+        onUpdate?.();
+      }
+    };
+    img.src = imageSrc;
+  }
+
+  return tex;
+}
+
+const woodDoorMaterials = new Map();
+
+function woodGrainMaterial(baseHex = '#806a54') {
+  if (woodDoorMaterials.has(baseHex)) return woodDoorMaterials.get(baseHex);
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const base = new THREE.Color(baseHex);
+  const rand = rng(baseHex.split('').reduce((a, ch) => a * 31 + ch.charCodeAt(0), 17));
+  const hsl = {};
+  base.getHSL(hsl);
+  const tone = (dl) => {
+    const t = new THREE.Color().setHSL(hsl.h, Math.min(1, hsl.s * 0.95), Math.min(0.95, Math.max(0.08, hsl.l + dl)));
+    return `#${t.getHexString()}`;
+  };
+  g.fillStyle = tone(0);
+  g.fillRect(0, 0, 256, 512);
+  // Vertical MDF wood grain streaks + subtle cathedral grain lines
+  for (let x = 0; x < 256; x += 2) {
+    const wave = Math.sin(x * 0.08) * 0.025 + (rand() - 0.5) * 0.055;
+    g.fillStyle = tone(wave);
+    g.fillRect(x, 0, 2, 512);
+  }
+  g.lineWidth = 1.2;
+  for (let i = 0; i < 48; i++) {
+    const x0 = rand() * 256;
+    g.strokeStyle = i % 2 === 0 ? tone(-0.07) : tone(0.045);
+    g.globalAlpha = 0.28 + rand() * 0.22;
+    g.beginPath();
+    g.moveTo(x0, 0);
+    for (let y = 32; y <= 512; y += 32) {
+      g.lineTo(x0 + Math.sin(y * 0.015 + i) * 3.5, y);
+    }
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.62, metalness: 0.04 });
+  woodDoorMaterials.set(baseHex, m);
+  return m;
+}
+
+const pegboardMaterials = new Map();
+
+function pegboardMaterial(baseHex = '#1a1c22') {
+  if (pegboardMaterials.has(baseHex)) return pegboardMaterials.get(baseHex);
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = baseHex;
+  g.fillRect(0, 0, 256, 256);
+  g.fillStyle = 'rgba(0,0,0,0.65)';
+  for (let y = 12; y < 256; y += 16) {
+    for (let x = 12; x < 256; x += 16) {
+      g.beginPath();
+      g.arc(x, y, 2.4, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.72, metalness: 0.25 });
+  pegboardMaterials.set(baseHex, m);
+  return m;
+}
+
+const curtainMaterials = new Map();
+
+function curtainFabricMaterial(baseHex = '#4e423a') {
+  if (curtainMaterials.has(baseHex)) return curtainMaterials.get(baseHex);
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const base = new THREE.Color(baseHex);
+  const rand = rng(baseHex.split('').reduce((a, ch) => a * 29 + ch.charCodeAt(0), 11));
+  const hsl = {};
+  base.getHSL(hsl);
+  const tone = (dl) => {
+    const t = new THREE.Color().setHSL(hsl.h, hsl.s, Math.min(0.95, Math.max(0.06, hsl.l + dl)));
+    return `#${t.getHexString()}`;
+  };
+  g.fillStyle = tone(0);
+  g.fillRect(0, 0, 256, 256);
+  // Subtle vertical & horizontal linen weave like a blackout roller blind
+  for (let x = 0; x < 256; x += 2) {
+    g.fillStyle = tone((rand() - 0.5) * 0.045);
+    g.fillRect(x, 0, 2, 256);
+  }
+  g.globalAlpha = 0.22;
+  for (let y = 0; y < 256; y += 3) {
+    g.fillStyle = tone((rand() - 0.5) * 0.05);
+    g.fillRect(0, y, 256, 1.5);
+  }
+  g.globalAlpha = 1;
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92, metalness: 0.02 });
+  curtainMaterials.set(baseHex, m);
+  return m;
+}
+
+function gamepadMesh(color = '#1e2129', accent = '#404552') {
+  const m = mat(color, { rough: 0.5 });
+  const a = mat(accent, { rough: 0.4 });
+  const leftGrip = at(box(0.045, 0.095, 0.036, m, { r: 0.016 }), -0.052, -0.02, 0);
+  leftGrip.rotation.z = -0.22;
+  const rightGrip = at(box(0.045, 0.095, 0.036, m, { r: 0.016 }), 0.052, -0.02, 0);
+  rightGrip.rotation.z = 0.22;
+  return group(
+    at(box(0.135, 0.068, 0.034, m, { r: 0.015 }), 0, 0.01, 0),
+    leftGrip,
+    rightGrip,
+    at(cyl(0.011, 0.011, 0.012, a, 10), -0.032, 0.044, 0.016),
+    at(cyl(0.011, 0.011, 0.012, a, 10), 0.028, 0.032, 0.016),
+  );
+}
+
+const DEFAULT_Y = { picture: 1.35, wallShelf: 1.5, mirror: 0.35, pegboard: 1.15, curtain: 0.95 };
 
 const builders = {
   rug({ size = [2, 1.4], color = '#3b4a66' }) {
@@ -209,6 +392,253 @@ const builders = {
     return g;
   },
 
+  singleBed({ width = 0.95, color = '#7f8fb5' }) {
+    const depth = 1.95;
+    const linen = mat('#f1efea', { rough: 1 });
+    const g = group(
+      at(box(width + 0.08, 0.24, depth + 0.04, mat(DARK_WOOD, { rough: 0.7 }), { r: 0.03 }), 0, 0.04, 0),
+      at(box(width + 0.12, 0.96, 0.09, mat(darker(color, 0.6), { rough: 1 }), { r: 0.04 }), 0, 0, -depth / 2),
+      at(box(width, 0.19, depth - 0.06, linen, { r: 0.07 }), 0, 0.26, 0.02),
+      at(box(width + 0.04, 0.12, depth * 0.64, mat(color, { rough: 1 }), { r: 0.06 }), 0, 0.38, depth * 0.16),
+      at(box(width + 0.05, 0.045, 0.26, mat(darker(color, 0.8), { rough: 1 }), { r: 0.02 }), 0, 0.47, depth * 0.34),
+    );
+    const pillow = at(box(width * 0.68, 0.13, 0.38, linen, { r: 0.06 }), 0, 0.44, -depth / 2 + 0.34);
+    pillow.rotation.x = -0.18;
+    g.add(pillow);
+    return g;
+  },
+
+  picture({ width = 0.85, height = 0.62, color = '#22252e', image = null }, onUpdate) {
+    const frameMat = mat(color, { rough: 0.45, metal: 0.15 });
+    const matte = mat('#f4f2ec', { rough: 0.85 });
+    const tex = pictureTexture(image, onUpdate);
+    const artMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, metalness: 0.05 });
+    const artW = Math.max(0.15, width - 0.1);
+    const artH = Math.max(0.15, height - 0.1);
+    const art = new THREE.Mesh(new THREE.PlaneGeometry(artW, artH), artMat);
+    art.position.set(0, height / 2, 0.026);
+    return group(
+      // Outer frame
+      at(box(width, height, 0.036, frameMat, { r: 0.008 }), 0, 0, 0),
+      // Inner white passe-partout
+      at(box(width - 0.055, height - 0.055, 0.014, matte, { r: 0.003 }), 0, 0.0275, 0.015),
+      art,
+    );
+  },
+
+  gamingDesk({ width = 1.5, color = '#5a7dff' }) {
+    const c = chair('#242731');
+    c.position.z = 0.54;
+    c.rotation.y = Math.PI;
+    const screen = new THREE.MeshStandardMaterial({
+      color: '#070a12', roughness: 0.25, emissive: color, emissiveIntensity: 0.38,
+    });
+    const rgbStrip = mat(color, { rough: 0.2, emissive: color, emissiveIntensity: 1.8 });
+    const deskTop = mat('#222630', { rough: 0.45 });
+    const leftMon = group(
+      at(box(0.54, 0.32, 0.024, mat(BLACK, { rough: 0.35 }), { r: 0.008 }), 0, 0.88, 0),
+      at(box(0.5, 0.28, 0.008, screen, { r: 0 }), 0, 0.9, 0.012),
+      at(box(0.06, 0.14, 0.04, mat(BLACK), { r: 0.006 }), 0, 0.76, -0.02),
+    );
+    leftMon.position.set(-0.29, 0, -0.18);
+    leftMon.rotation.y = 0.14;
+    const rightMon = group(
+      at(box(0.54, 0.32, 0.024, mat(BLACK, { rough: 0.35 }), { r: 0.008 }), 0, 0.88, 0),
+      at(box(0.5, 0.28, 0.008, screen, { r: 0 }), 0, 0.9, 0.012),
+      at(box(0.06, 0.14, 0.04, mat(BLACK), { r: 0.006 }), 0, 0.76, -0.02),
+    );
+    rightMon.position.set(0.29, 0, -0.18);
+    rightMon.rotation.y = -0.14;
+    // PC tower with subtle RGB accent line on the right side
+    const pc = group(
+      at(box(0.22, 0.44, 0.42, mat('#191c24', { rough: 0.35, metal: 0.3 }), { r: 0.012 }), width / 2 - 0.16, 0.76, -0.06),
+      at(box(0.012, 0.36, 0.012, rgbStrip, { r: 0.003 }), width / 2 - 0.27, 0.8, 0.145),
+    );
+    return group(
+      at(box(width, 0.04, 0.7, deskTop, { r: 0.012 }), 0, 0.72, 0),
+      at(box(width - 0.04, 0.012, 0.012, rgbStrip, { r: 0.003 }), 0, 0.715, -0.35),
+      ...legs(width, 0.7, 0.72, mat(BLACK, { rough: 0.4 }), 0.06, 0.024),
+      at(box(0.38, 0.018, 0.13, mat('#2d313d', { rough: 0.5 }), { r: 0.005 }), -0.05, 0.76, 0.12),
+      at(box(0.06, 0.022, 0.1, mat('#2d313d', { rough: 0.4 }), { r: 0.01 }), 0.24, 0.76, 0.12),
+      leftMon, rightMon, pc, c,
+    );
+  },
+
+  wallShelf({ width = 1.0, color = WOOD }) {
+    const wood = mat(color, { rough: 0.55 });
+    return group(
+      at(box(width, 0.036, 0.22, wood, { r: 0.008 }), 0, 0, 0),
+      at(box(0.04, 0.2, 0.16, mat('#c9553f', { rough: 0.9 }), { r: 0.004 }), -width / 2 + 0.14, 0.036, 0),
+      at(box(0.035, 0.17, 0.15, mat('#3d6b8c', { rough: 0.9 }), { r: 0.004 }), -width / 2 + 0.185, 0.036, 0),
+      at(box(0.038, 0.22, 0.16, mat('#d8c9a8', { rough: 0.9 }), { r: 0.004 }), -width / 2 + 0.228, 0.036, 0),
+      at(cyl(0.055, 0.045, 0.09, mat('#d7d0c4', { rough: 0.7 })), width / 2 - 0.16, 0.036, 0),
+      at(new THREE.Mesh(new THREE.IcosahedronGeometry(0.075, 1), mat('#4f9462', { rough: 0.9 })), width / 2 - 0.16, 0.16, 0),
+    );
+  },
+
+  mirror({ width = 0.55, height = 1.45, color = '#2b2f3a' }) {
+    const glass = new THREE.MeshStandardMaterial({ color: '#c4d4ea', roughness: 0.08, metalness: 0.92 });
+    return group(
+      at(box(width, height, 0.035, mat(color, { rough: 0.4, metal: 0.3 }), { r: 0.015 }), 0, 0, 0),
+      at(box(width - 0.05, height - 0.05, 0.012, glass, { r: 0.008 }), 0, 0.025, 0.018),
+    );
+  },
+
+  beanbag({ width = 0.78, color = '#6b7fa8' }) {
+    const r = width / 2;
+    const base = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), mat(color, { rough: 1 }));
+    base.scale.set(1, 0.62, 1);
+    base.position.y = r * 0.56;
+    const top = new THREE.Mesh(new THREE.SphereGeometry(r * 0.62, 16, 12), mat(darker(color, 0.92), { rough: 1 }));
+    top.scale.set(1, 0.72, 0.85);
+    top.position.set(0, r * 0.92, -r * 0.2);
+    return group(base, top);
+  },
+
+  stackedDesk({ width = 1.4, color = '#2b6eff' }) {
+    const depth = 0.66;
+    const deskH = 0.74;
+    const wood = woodGrainMaterial('#88735d');
+    const padMat = mat('#1a1c22', { rough: 0.92 });
+    const rgbBlue = mat(color, { rough: 0.2, emissive: color, emissiveIntensity: 2.2 });
+    const screenMat = new THREE.MeshStandardMaterial({
+      color: '#0a1020', roughness: 0.24, emissive: '#355aa8', emissiveIntensity: 0.45,
+    });
+    const topScreenMat = new THREE.MeshStandardMaterial({
+      color: '#090d18', roughness: 0.24, emissive: '#28457a', emissiveIntensity: 0.38,
+    });
+    const lightBarGlow = mat('#fff1d6', { rough: 0.2, emissive: '#ffe6bd', emissiveIntensity: 1.9 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: '#111622', roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.55 });
+
+    // Wooden tabletop + solid slab side legs + back modesty bar
+    const frame = [
+      at(box(width, 0.036, depth, wood, { r: 0.008 }), 0, deskH - 0.036, 0),
+      at(box(0.036, deskH - 0.036, depth - 0.04, wood, { r: 0.006 }), -width / 2 + 0.018, 0, 0),
+      at(box(0.036, deskH - 0.036, depth - 0.04, wood, { r: 0.006 }), width / 2 - 0.018, 0, 0),
+      at(box(width - 0.07, 0.16, 0.02, wood, { r: 0.004 }), 0, deskH - 0.2, -depth / 2 + 0.04),
+      // Full-width matte black deskmat
+      at(box(width - 0.14, 0.005, depth - 0.16, padMat, { r: 0.004 }), 0.02, deskH, 0.04),
+    ];
+
+    // Rolling wooden PC stand + black tempered-glass PC tower with blue RGB edge on bottom-left
+    const pcX = -width / 2 + 0.24;
+    const pcStand = group(
+      at(box(0.4, 0.025, 0.52, wood, { r: 0.006 }), pcX, 0.045, 0.02),
+      ...legs(0.36, 0.48, 0.045, mat(BLACK), 0.04, 0.016).map((l) => { l.position.x += pcX; l.position.z += 0.02; return l; }),
+      // PC chassis
+      at(box(0.24, 0.45, 0.45, mat('#15171e', { rough: 0.4, metal: 0.2 }), { r: 0.012 }), pcX, 0.07, 0.02),
+      // Tempered glass panel facing inward (+x) with glowing white GPU & blue fan ring inside
+      at(box(0.01, 0.37, 0.36, glassMat, { r: 0.002 }), pcX + 0.121, 0.11, 0.02),
+      at(box(0.05, 0.04, 0.24, mat('#dfe3ec', { rough: 0.4 }), { r: 0.006 }), pcX + 0.07, 0.23, 0.02),
+      // Vertical blue RGB accent strip along front-right edge
+      at(box(0.014, 0.42, 0.014, rgbBlue, { r: 0.003 }), pcX + 0.118, 0.085, 0.242),
+    );
+
+    // Vertically stacked dual monitors (centered slightly right, matching real desk)
+    const monX = 0.14;
+    const monW = Math.min(0.64, width * 0.48);
+    const monH = monW * 0.56;
+    const monZ = -depth / 2 + 0.13;
+    const botY = deskH + 0.14;
+    const topY = botY + monH + 0.018;
+
+    const topMonGroup = group(
+      at(box(monW + 0.02, monH + 0.02, 0.022, mat(BLACK, { rough: 0.35 }), { r: 0.006 }), 0, 0, 0),
+      at(box(monW - 0.01, monH - 0.01, 0.006, topScreenMat, { r: 0 }), 0, 0.01, 0.011),
+      // Monitor lightbar + webcam on top
+      at(box(monW * 0.72, 0.022, 0.032, mat('#20232b', { rough: 0.4 }), { r: 0.008 }), 0, monH + 0.022, 0.012),
+      at(box(monW * 0.68, 0.008, 0.012, lightBarGlow, { r: 0.003 }), 0, monH + 0.016, 0.02),
+      at(box(0.11, 0.035, 0.032, mat('#1c1f26', { rough: 0.35 }), { r: 0.01 }), 0, monH + 0.044, 0.01),
+    );
+    topMonGroup.position.set(monX, topY, monZ - 0.01);
+    topMonGroup.rotation.x = 0.11; // slight ergonomic downward tilt
+
+    const monitors = group(
+      // Vertical monitor stand pole
+      at(cyl(0.018, 0.018, 0.68, mat('#1e2129', { rough: 0.4, metal: 0.5 }), 12), monX, deskH, monZ - 0.04),
+      // Bottom monitor
+      at(box(monW + 0.02, monH + 0.02, 0.022, mat(BLACK, { rough: 0.35 }), { r: 0.006 }), monX, botY, monZ),
+      at(box(monW - 0.01, monH - 0.01, 0.006, screenMat, { r: 0 }), monX, botY + 0.01, monZ + 0.011),
+      topMonGroup,
+    );
+
+    // Desk peripherals: keyboard, mouse, red gamepad, handheld console, mug, red/white cube, trash bin
+    const redPad = gamepadMesh('#8c2c34', '#2a1a1d');
+    redPad.rotation.x = -Math.PI / 2 + 0.18;
+    redPad.position.set(monX + 0.25, deskH + 0.025, 0.03);
+
+    const accessories = group(
+      // Compact mechanical keyboard with subtle backlight
+      at(box(0.36, 0.022, 0.135, mat('#191b22', { rough: 0.45 }), { r: 0.006 }), 0.02, deskH + 0.005, 0.12),
+      at(box(0.33, 0.006, 0.105, mat('#2d3a4d', { rough: 0.6, emissive: '#64b5f6', emissiveIntensity: 0.35 }), { r: 0.002 }), 0.02, deskH + 0.026, 0.12),
+      // Mouse
+      at(box(0.062, 0.03, 0.105, mat('#1d2028', { rough: 0.35 }), { r: 0.015 }), monX + 0.24, deskH + 0.005, 0.15),
+      // Handheld console docked left of monitors
+      at(box(0.24, 0.1, 0.032, mat('#1b1d24', { rough: 0.4 }), { r: 0.012 }), -0.26, deskH + 0.006, -0.08),
+      // White handheld dock behind left
+      at(box(0.18, 0.095, 0.025, mat('#eceae5', { rough: 0.5 }), { r: 0.008 }), -0.44, deskH + 0.006, -0.14),
+      // Matte black thermal mug on far left
+      at(cyl(0.045, 0.042, 0.13, mat('#1a1c22', { rough: 0.4 }), 14), -width / 2 + 0.14, deskH + 0.004, -0.02),
+      // Red/white cube speaker/timer near stand
+      at(box(0.075, 0.075, 0.075, mat('#e6e3dc', { rough: 0.4 }), { r: 0.01 }), monX - 0.04, deskH + 0.005, 0.0),
+      at(cyl(0.026, 0.026, 0.008, mat('#c9322b', { rough: 0.4 }), 14), monX - 0.04, deskH + 0.042, 0.038),
+      redPad,
+      // Small black trash bin under right side
+      at(cyl(0.11, 0.085, 0.26, mat('#1d2026', { rough: 0.6 }), 14), width / 2 - 0.17, 0, -0.06),
+    );
+
+    const c = chair('#242731');
+    c.position.set(0.05, 0, 0.56);
+    c.rotation.y = Math.PI;
+
+    return group(...frame, pcStand, monitors, accessories, c);
+  },
+
+  pegboard({ width = 0.58, height = 0.58, color = '#1a1c22' }) {
+    const board = at(box(width, height, 0.018, pegboardMaterial(color), { r: 0.008 }), 0, 0, 0);
+    // 3 top gamepads (white on left, 2 black to its right) + 1 lower black gamepad
+    const padWhite = gamepadMesh('#eceae5', '#2a2d35');
+    padWhite.position.set(-width * 0.31, height * 0.82, 0.032);
+    const padBlack1 = gamepadMesh('#1e2129', '#3d424f');
+    padBlack1.position.set(0, height * 0.82, 0.032);
+    const padBlack2 = gamepadMesh('#22262f', '#444a58');
+    padBlack2.position.set(width * 0.31, height * 0.82, 0.032);
+    const padBlack3 = gamepadMesh('#181a20', '#383d49');
+    padBlack3.position.set(width * 0.29, height * 0.56, 0.032);
+    // Small black pegboard trays/boxes + white card
+    const trays = [
+      at(box(width * 0.2, height * 0.15, 0.045, mat('#1f222a', { rough: 0.6 }), { r: 0.006 }), -width * 0.26, height * 0.46, 0.025),
+      at(box(width * 0.2, height * 0.15, 0.045, mat('#1f222a', { rough: 0.6 }), { r: 0.006 }), -width * 0.01, height * 0.46, 0.025),
+      at(box(width * 0.18, height * 0.11, 0.035, mat('#e6e3dc', { rough: 0.8 }), { r: 0.004 }), -width * 0.28, height * 0.18, 0.022),
+      at(box(0.018, height * 0.28, 0.02, mat('#2d313c', { rough: 0.5 }), { r: 0.004 }), width * 0.06, height * 0.16, 0.02),
+    ];
+    return group(board, padWhite, padBlack1, padBlack2, padBlack3, ...trays);
+  },
+
+  curtain({ width = 1.65, height = 1.48, color = '#4e423a' }) {
+    const valanceH = 0.12;
+    const blindH = Math.max(0.3, height - valanceH);
+    const valanceMat = mat(darker(color, 0.72), { rough: 0.65 });
+    const fabricMat = curtainFabricMaterial(color);
+    const railMat = mat(darker(color, 0.65), { rough: 0.5, metal: 0.2 });
+    const chainMat = mat(METAL, { rough: 0.3, metal: 0.8 });
+    const gap = 0.012;
+    const panelW = (width - gap) / 2;
+
+    return group(
+      // Top dark valance / pelmet box
+      at(box(width + 0.04, valanceH, 0.085, valanceMat, { r: 0.008 }), 0, blindH, 0.02),
+      // Left & right woven roller blind panels with crisp center split
+      at(box(panelW, blindH, 0.014, fabricMat, { r: 0.002 }), -(panelW + gap) / 2, 0.025, 0.008),
+      at(box(panelW, blindH, 0.014, fabricMat, { r: 0.002 }), (panelW + gap) / 2, 0.025, 0.008),
+      // Bottom weighted rails
+      at(box(panelW, 0.03, 0.024, railMat, { r: 0.006 }), -(panelW + gap) / 2, 0, 0.009),
+      at(box(panelW, 0.03, 0.024, railMat, { r: 0.006 }), (panelW + gap) / 2, 0, 0.009),
+      // Side pull chain
+      at(cyl(0.004, 0.004, blindH * 0.72, chainMat, 8), -width / 2 + 0.018, blindH * 0.28, 0.022),
+    );
+  },
+
   nightstand() {
     return group(
       at(box(0.46, 0.44, 0.4, mat(WOOD, { rough: 0.6 }), { r: 0.015 }), 0, 0.06, 0),
@@ -291,11 +721,103 @@ const builders = {
     );
   },
 
-  wardrobe({ width = 1.6, height = 2.1 }) {
+  wardrobe({ width = 1.6, height = 2.1, color = WHITE }) {
     return group(
-      at(box(width, height, 0.6, mat(WHITE, { rough: 0.6 }), { r: 0.015 }), 0, 0, 0),
-      ...doorLines(width, height - 0.08, 0.04, 0.3, Math.max(2, Math.round(width / 0.55)), mat('#b9b6ae')),
+      at(box(width, height, 0.6, mat(color, { rough: 0.6 }), { r: 0.015 }), 0, 0, 0),
+      ...doorLines(width, height - 0.08, 0.04, 0.3, Math.max(2, Math.round(width / 0.55)), mat(darker(color, 0.78))),
     );
+  },
+
+  cornerWardrobe({ width = 1.6, depth = 1.4, height = 2.5, color = '#806a54', flip = false }) {
+    const w = Math.max(0.8, width);
+    const d = Math.max(0.8, depth);
+    const arm = Math.min(0.56, Math.min(w, d) * 0.48);
+    const s = flip ? 1 : -1; // -1 = side wing on left (-x), +1 = side wing on right (+x)
+    const whiteFrame = mat('#efeee9', { rough: 0.52 });
+    const doorWood = woodGrainMaterial(color);
+    const seamMat = mat('#231d17', { rough: 0.8 });
+    const chrome = mat('#d6dae2', { rough: 0.24, metal: 0.85 });
+
+    const plinthH = 0.055;
+    const crownH = 0.14;
+    const trimW = 0.032;
+    const doorH = Math.max(0.8, height - plinthH - crownH);
+    const doorY = plinthH;
+
+    const backZ = -d / 2 + arm / 2;
+    const sideLen = Math.max(0.25, d - arm);
+    const sideX = s * (w / 2 - arm / 2);
+    const sideZ = -d / 2 + arm + sideLen / 2;
+
+    const parts = [
+      // White outer surround/carcass for both wings (visible as top fascia, bottom plinth, and crisp edge trims)
+      at(box(w, height, arm, whiteFrame, { r: 0.008 }), 0, 0, backZ),
+      at(box(arm, height, sideLen, whiteFrame, { r: 0.008 }), sideX, 0, sideZ),
+    ];
+
+    // Helper: long paired brushed-aluminum bar handle (with top & bottom standoffs)
+    const addHandle = (x, yCenter, z, alongZ, dirSign) => {
+      const len = Math.min(0.62, doorH * 0.29);
+      const stand = 0.022;
+      if (!alongZ) {
+        parts.push(
+          at(box(0.015, len, 0.014, chrome, { r: 0.003 }), x, yCenter - len / 2, z + stand),
+          at(box(0.015, 0.016, stand, chrome, { r: 0.002 }), x, yCenter - len / 2 + 0.012, z + stand / 2),
+          at(box(0.015, 0.016, stand, chrome, { r: 0.002 }), x, yCenter + len / 2 - 0.028, z + stand / 2),
+        );
+      } else {
+        parts.push(
+          at(box(0.014, len, 0.015, chrome, { r: 0.003 }), x + dirSign * stand, yCenter - len / 2, z),
+          at(box(stand, 0.016, 0.015, chrome, { r: 0.002 }), x + dirSign * (stand / 2), yCenter - len / 2 + 0.012, z),
+          at(box(stand, 0.016, 0.015, chrome, { r: 0.002 }), x + dirSign * (stand / 2), yCenter + len / 2 - 0.028, z),
+        );
+      }
+    };
+
+    const handleY = doorY + doorH * 0.56;
+
+    // --- Main wing wood doors (exposed front face, inset between white side trims) ---
+    const exposedW = Math.max(0.35, w - arm - trimW * 2);
+    const exposedCenterX = flip ? (-arm / 2) : (arm / 2);
+    const frontZ = backZ + arm / 2 + 0.009;
+    parts.push(at(box(exposedW, doorH, 0.018, doorWood, { r: 0.003 }), exposedCenterX, doorY, frontZ));
+
+    const mainPairs = Math.max(1, Math.round(exposedW / 0.92));
+    const mainDoors = mainPairs * 2;
+    const mainLeft = exposedCenterX - exposedW / 2;
+    const mainDoorW = exposedW / mainDoors;
+    for (let i = 1; i < mainDoors; i++) {
+      const sx = mainLeft + mainDoorW * i;
+      parts.push(at(box(0.006, doorH, 0.006, seamMat, { r: 0 }), sx, doorY, frontZ + 0.008));
+      // Paired tall handles flank every odd seam (the center of each 2-door bay)
+      if (i % 2 === 1) {
+        const gap = Math.min(0.055, mainDoorW * 0.22);
+        addHandle(sx - gap, handleY, frontZ + 0.009, false, 1);
+        addHandle(sx + gap, handleY, frontZ + 0.009, false, 1);
+      }
+    }
+
+    // --- Side L wing wood doors (inner-facing face, inset between white trims) ---
+    const exposedSide = Math.max(0.35, sideLen - trimW * 2);
+    const innerDir = -s; // points toward interior of the L
+    const innerX = sideX + innerDir * (arm / 2 + 0.009);
+    parts.push(at(box(0.018, doorH, exposedSide, doorWood, { r: 0.003 }), innerX, doorY, sideZ));
+
+    const sidePairs = Math.max(1, Math.round(exposedSide / 0.92));
+    const sideDoors = sidePairs * 2;
+    const sideStart = sideZ - exposedSide / 2;
+    const sideDoorW = exposedSide / sideDoors;
+    for (let i = 1; i < sideDoors; i++) {
+      const sz = sideStart + sideDoorW * i;
+      parts.push(at(box(0.006, doorH, 0.006, seamMat, { r: 0 }), innerX + innerDir * 0.008, doorY, sz));
+      if (i % 2 === 1) {
+        const gap = Math.min(0.055, sideDoorW * 0.22);
+        addHandle(innerX + innerDir * 0.009, handleY, sz - gap, true, innerDir);
+        addHandle(innerX + innerDir * 0.009, handleY, sz + gap, true, innerDir);
+      }
+    }
+
+    return group(parts);
   },
 
   bookshelf({ width = 1.0, height = 1.8 }) {
@@ -324,35 +846,101 @@ const builders = {
 
 export const FURNITURE_TYPES = Object.keys(builders);
 
-// Approximate [width, depth] of each piece, for the 2D plan editor.
-export function footprint(item) {
-  const w = item.width;
-  switch (item.type) {
-    case 'rug': return item.size || [2, 1.4];
-    case 'sofa': return [w || 2.2, 0.95];
+const FURNITURE_I18N = {
+  rug: ['Rug', 'Tapete'],
+  sofa: ['Sofa', 'Sofá'],
+  armchair: ['Armchair', 'Poltrona'],
+  coffeeTable: ['Coffee table', 'Mesa de centro'],
+  tv: ['TV / Stand', 'TV / Rack'],
+  sideboard: ['Sideboard', 'Aparador'],
+  diningSet: ['Dining set', 'Mesa de jantar'],
+  island: ['Kitchen island', 'Ilha'],
+  kitchen: ['Kitchen', 'Cozinha'],
+  fridge: ['Fridge', 'Geladeira'],
+  bed: ['Double bed', 'Cama de casal'],
+  singleBed: ['Single bed', 'Cama de solteiro'],
+  picture: ['Picture frame', 'Quadro com imagem'],
+  pegboard: ['Pegboard', 'Pegboard com controles'],
+  curtain: ['Roller blind / Curtain', 'Cortina / Persiana rolô'],
+  stackedDesk: ['Stacked Setup Desk', 'Mesa Setup Stacked'],
+  gamingDesk: ['Gaming desk', 'Mesa Gamer'],
+  wallShelf: ['Wall shelf', 'Prateleira de parede'],
+  mirror: ['Mirror', 'Espelho'],
+  beanbag: ['Beanbag', 'Puff'],
+  nightstand: ['Nightstand', 'Criado-mudo'],
+  dresser: ['Dresser', 'Cômoda'],
+  plant: ['Plant', 'Planta'],
+  vanity: ['Vanity', 'Pia / Banheiro'],
+  bathtub: ['Bathtub', 'Banheira'],
+  toilet: ['Toilet', 'Vaso sanitário'],
+  desk: ['Desk', 'Escrivaninha'],
+  wardrobe: ['Wardrobe', 'Guarda-roupa'],
+  cornerWardrobe: ['L-Shaped Wardrobe', 'Armário em L'],
+  bookshelf: ['Bookshelf', 'Estante'],
+};
+
+export function furnitureLabel(type) {
+  const pair = FURNITURE_I18N[type];
+  return pair ? L(pair[0], pair[1]) : type;
+}
+
+export const FURNITURE_LABELS = new Proxy({}, {
+  get: (_, prop) => (typeof prop === 'string' ? furnitureLabel(prop) : undefined),
+});
+
+const NATIVE_WIDTH = new Set([
+  'rug', 'sofa', 'coffeeTable', 'tv', 'sideboard', 'diningSet', 'island', 'kitchen',
+  'bed', 'singleBed', 'picture', 'pegboard', 'curtain', 'stackedDesk', 'gamingDesk', 'wallShelf', 'mirror', 'beanbag',
+  'dresser', 'vanity', 'desk', 'wardrobe', 'cornerWardrobe', 'bookshelf',
+]);
+const NATIVE_DEPTH = new Set(['rug', 'cornerWardrobe']);
+
+function defaultSize(type) {
+  switch (type) {
+    case 'rug': return [2, 1.4];
+    case 'sofa': return [2.2, 0.95];
     case 'armchair': return [0.92, 0.88];
-    case 'coffeeTable': return [w || 1.1, 0.58];
-    case 'tv': return [w || 1.7, 0.4];
-    case 'sideboard': return [w || 1.6, 0.42];
-    case 'diningSet': return [w || 1.8, 1.9];
-    case 'island': return [w || 2, 1.1];
-    case 'kitchen': return [w || 3, 0.62];
+    case 'coffeeTable': return [1.1, 0.58];
+    case 'tv': return [1.7, 0.4];
+    case 'sideboard': return [1.6, 0.42];
+    case 'diningSet': return [1.8, 1.9];
+    case 'island': return [2, 1.1];
+    case 'kitchen': return [3, 0.62];
     case 'fridge': return [0.7, 0.68];
-    case 'bed': return [(w || 1.6) + 0.1, 2.14];
+    case 'bed': return [1.7, 2.14];
+    case 'singleBed': return [1.03, 1.99];
+    case 'picture': return [0.85, 0.12];
+    case 'pegboard': return [0.58, 0.1];
+    case 'curtain': return [1.65, 0.12];
+    case 'stackedDesk': return [1.4, 0.66];
+    case 'gamingDesk': return [1.5, 0.7];
+    case 'wallShelf': return [1.0, 0.24];
+    case 'mirror': return [0.55, 0.12];
+    case 'beanbag': return [0.78, 0.78];
     case 'nightstand': return [0.46, 0.4];
-    case 'dresser': return [w || 1.3, 0.45];
+    case 'dresser': return [1.3, 0.45];
     case 'plant': return [0.45, 0.45];
-    case 'vanity': return [w || 1, 0.5];
+    case 'vanity': return [1, 0.5];
     case 'bathtub': return [1.7, 0.78];
     case 'toilet': return [0.4, 0.66];
-    case 'desk': return [w || 1.4, 0.65];
-    case 'wardrobe': return [w || 1.6, 0.6];
-    case 'bookshelf': return [w || 1, 0.32];
+    case 'desk': return [1.4, 0.65];
+    case 'wardrobe': return [1.6, 0.6];
+    case 'cornerWardrobe': return [1.6, 1.4];
+    case 'bookshelf': return [1, 0.32];
     default: return [0.6, 0.6];
   }
 }
 
-export function buildFurniture(items) {
+// Approximate [width, depth] of each piece, for the 2D plan editor.
+export function footprint(item) {
+  if (item.type === 'rug') return item.size || [2, 1.4];
+  const [dw, dd] = defaultSize(item.type);
+  const w = item.width ? (item.type === 'bed' ? item.width + 0.1 : item.type === 'singleBed' ? item.width + 0.08 : item.width) : dw;
+  const d = item.depth || (item.type === 'beanbag' && item.width ? item.width : dd);
+  return [w, d];
+}
+
+export function buildFurniture(items, onUpdate = null) {
   const root = new THREE.Group();
   for (const item of items) {
     const make = builders[item.type];
@@ -360,8 +948,12 @@ export function buildFurniture(items) {
       console.warn(`[plan] skipping furniture of unknown type "${item.type}"`);
       continue;
     }
-    const g = make(item);
-    g.position.set(item.pos[0], item.y || 0, item.pos[1]);
+    const g = make(item, onUpdate);
+    const [dw, dd] = defaultSize(item.type);
+    if (item.width && !NATIVE_WIDTH.has(item.type) && dw > 0) g.scale.x = item.width / dw;
+    if (item.depth && !NATIVE_DEPTH.has(item.type) && dd > 0) g.scale.z = item.depth / dd;
+    const y = item.y ?? DEFAULT_Y[item.type] ?? 0;
+    g.position.set(item.pos[0], y, item.pos[1]);
     g.rotation.y = THREE.MathUtils.degToRad(item.rot || 0);
     const flat = g.userData.flat;
     g.traverse((o) => {

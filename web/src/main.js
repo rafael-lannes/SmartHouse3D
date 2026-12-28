@@ -7,10 +7,11 @@ import { h, openMenu } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { isNative, isPhone, isWindows, post, incoming, haptic } from './bridge.js';
 import { publishWidgets, runWidgetAction } from './widgets.js';
+import { L } from './i18n.js';
 
-const DEMO_PLANS = [
-  { id: 'home', name: 'Demo · Apartment' },
-  { id: 'studio', name: 'Demo · Studio' },
+const DEMO_PLANS = () => [
+  { id: 'home', name: L('Demo · Apartment', 'Demo · Apartamento') },
+  { id: 'studio', name: L('Demo · Studio', 'Demo · Estúdio') },
 ];
 const STAGE_INSETS = [62, 50]; // header above, panel overlap below
 
@@ -79,7 +80,7 @@ async function boot() {
       onPick(target) {
         if (!target) return;
         if (target.kind === 'light') { haptic('light'); store.toggleLight(target.id); }
-        else if (target.kind === 'ac') panel.openSheet(target);
+        else if (target.kind === 'ac' || target.kind === 'fan' || target.kind === 'remote') panel.openSheet(target);
         else if (target.kind === 'room') panel.selectRoom(target.id);
       },
     });
@@ -136,6 +137,8 @@ async function boot() {
   };
   incoming.openDevice = (id) => {
     if (store.acCfg.has(id)) panel.openSheet({ kind: 'ac', id });
+    else if (store.fanCfg.has(id)) panel.openSheet({ kind: 'fan', id });
+    else if (store.remoteCfg.has(id)) panel.openSheet({ kind: 'remote', id });
     else if (store.lightCfg.has(id)) panel.openSheet({ kind: 'light', id });
     else if (config.rooms.some((r) => r.id === id)) { panel.closeSheet(); panel.selectRoom(id); }
   };
@@ -160,7 +163,7 @@ async function boot() {
   incoming.openAtLogin = (state) => { openAtLogin = state; };
 
   store.onDeviceError = (id, message) => {
-    const name = store.lightCfg.get(id)?.name || store.acCfg.get(id)?.name || id;
+    const name = store.lightCfg.get(id)?.name || store.acCfg.get(id)?.name || store.fanCfg.get(id)?.name || store.remoteCfg.get(id)?.name || id;
     panel.toast(`${name}: ${message}`);
     haptic('error');
   };
@@ -171,7 +174,7 @@ async function boot() {
 
   function planMenu(anchor) {
     const current = window.__HOUSE_BOOT__?.plan ?? (new URLSearchParams(location.search).get('plan') || 'home');
-    const items = DEMO_PLANS.map((p) => ({
+    const items = DEMO_PLANS().map((p) => ({
       label: p.name,
       selected: p.id === current,
       icon: p.id === current ? icon('check', 16, 2.4) : null,
@@ -182,7 +185,7 @@ async function boot() {
     }));
     if (window.__HOUSE_BOOT__?.hasCustomPlan) {
       items.unshift({
-        label: 'My home',
+        label: L('My home', 'Minha casa'),
         selected: current === 'custom',
         icon: current === 'custom' ? icon('check', 16, 2.4) : null,
         action: () => post('selectPlan', { plan: 'custom' }),
@@ -190,18 +193,18 @@ async function boot() {
     }
     if (isNative) {
       items.push('-',
-        { label: 'Edit home…', action: () => post('openEditor') },
-        { label: 'AI access…', action: () => post('openAgent') },
-        { label: 'Load floor plan…', action: () => post('loadPlan') },
-        { label: 'Reveal plan file', action: () => post('revealPlan') },
+        { label: L('Edit home…', 'Editar casa…'), action: () => post('openEditor') },
+        { label: L('AI access…', 'Acesso de IA…'), action: () => post('openAgent') },
+        { label: L('Load floor plan…', 'Carregar planta…'), action: () => post('loadPlan') },
+        { label: L('Reveal plan file', 'Mostrar arquivo da planta'), action: () => post('revealPlan') },
         '-',
         {
-          label: 'Start with Windows',
+          label: L('Start with Windows', 'Iniciar com o Windows'),
           icon: openAtLogin === 'on' ? icon('check', 16, 2.4) : null,
           action: () => post('setOpenAtLogin', { on: openAtLogin !== 'on' }),
         },
-        { label: 'Settings…', action: () => post('openSettings') },
-        { label: 'Quit House Control', action: () => post('quit') });
+        { label: L('Settings…', 'Configurações…'), action: () => post('openSettings') },
+        { label: L('Quit SmartHouse3D', 'Sair do SmartHouse3D'), action: () => post('quit') });
     }
     openMenu(panel.anchorMenu, anchor, items);
   }
@@ -215,6 +218,8 @@ async function boot() {
 
   const opened = window.__HOUSE_BOOT__?.openDevice || new URLSearchParams(location.search).get('device');
   if (store.acCfg.has(opened)) panel.openSheet({ kind: 'ac', id: opened });
+  else if (store.fanCfg.has(opened)) panel.openSheet({ kind: 'fan', id: opened });
+  else if (store.remoteCfg.has(opened)) panel.openSheet({ kind: 'remote', id: opened });
   else if (store.lightCfg.has(opened)) panel.openSheet({ kind: 'light', id: opened });
 
   if (!isNative) show();

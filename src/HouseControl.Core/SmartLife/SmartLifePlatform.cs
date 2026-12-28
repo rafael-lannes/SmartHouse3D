@@ -143,6 +143,46 @@ public sealed class SmartLifePlatform : ILinkedCloud
     public async Task<IReadOnlyList<JsonObject>> DevicesAsync() =>
         (await ListDevicesAsync()).Select(Device).ToList();
 
+    /// <summary>Tap-to-Run scenes in the signed-in Smart Life account.</summary>
+    public async Task<IReadOnlyList<JsonObject>> ScenesAsync()
+    {
+        if (!_smartLife.IsConfigured) return [];
+        return await _smartLife.ListScenesAsync();
+    }
+
+    /// <summary>Triggers a Smart Life Tap-to-Run scene and logs the outcome.</summary>
+    public async Task TriggerSceneAsync(string homeId, string sceneId, EventLog log)
+    {
+        if (!_smartLife.IsConfigured) throw new TuyaFailure("Connect Smart Life (QR) to trigger Tap-to-Run scenes.");
+        try
+        {
+            await _smartLife.TriggerSceneAsync(homeId, sceneId);
+            log.Write($"scene {sceneId} → ok");
+        }
+        catch (Exception e)
+        {
+            log.Write($"scene {sceneId} → {e.Message}");
+            throw;
+        }
+    }
+
+    /// <summary>Sends a single raw DP command to a Smart Life / Tuya device.</summary>
+    public async Task SendRawCommandAsync(string deviceId, string code, JsonNode? value, EventLog log)
+    {
+        if (Active is not { } cloud) throw new TuyaFailure("Connect Smart Life first");
+        var cmd = new JsonObject { ["code"] = code, ["value"] = value?.DeepClone() };
+        try
+        {
+            await cloud.SendAsync([cmd], deviceId);
+            log.Write($"{deviceId} {EventLog.Describe([cmd])} → ok");
+        }
+        catch (Exception e)
+        {
+            log.Write($"{deviceId} {EventLog.Describe([cmd])} → {e.Message}");
+            throw;
+        }
+    }
+
     /// <summary>The account's devices as Tuya reports them (with their data point codes).</summary>
     public async Task<IReadOnlyList<JsonObject>> ListDevicesAsync()
     {
@@ -158,7 +198,13 @@ public sealed class SmartLifePlatform : ILinkedCloud
         DeviceKind kind;
         if (category is "kt" or "ktkzq" or "infrared_ac" || TuyaMapper.IsInfraredAC(codes) || codes.Contains("temp_set"))
             kind = DeviceKind.Ac;
-        else if (category is "wsdcg" or "wk" or "wnykq" || (codes.Contains("temp_current") && !codes.Contains("switch_led")))
+        else if (category is "fs" or "fskg" or "fsd" or "rf_fan_light" or "infrared_fan" || category.Contains("fan", StringComparison.OrdinalIgnoreCase))
+            kind = DeviceKind.Fan;
+        else if (category is "wnykq" or "infrared_diy" or "infrared_tv" or "infrared_stb" or "infrared_box" or "infrared_audio"
+                 || category.StartsWith("infrared_", StringComparison.OrdinalIgnoreCase)
+                 || category.StartsWith("rf_", StringComparison.OrdinalIgnoreCase))
+            kind = DeviceKind.Remote;
+        else if (category is "wsdcg" or "wk" || (codes.Contains("temp_current") && !codes.Contains("switch_led")))
             kind = DeviceKind.Sensor;
         else
             kind = DeviceKind.Light;

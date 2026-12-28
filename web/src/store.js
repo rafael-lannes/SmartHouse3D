@@ -21,14 +21,31 @@ function defaultAC(cfg, outdoor) {
   };
 }
 
+function defaultFan() {
+  return { on: false, speed: 1, lightOn: false, reverse: false };
+}
+
+function defaultRemote(cfg) {
+  return { on: false, level: cfg.track?.default ?? 0, lastPressed: 0 };
+}
+
+function hasIrButtons(cfg) {
+  const b = cfg?.irButtons;
+  return Boolean(b && Object.values(b).some((a) => a && a.type && a.type !== 'simulated'));
+}
+
 export function createStore(config) {
   const listeners = new Set();
   const lightCfg = new Map(config.lights.map((l) => [l.id, l]));
   const acCfg = new Map(config.acs.map((a) => [a.id, a]));
+  const fanCfg = new Map((config.fans || []).map((f) => [f.id, f]));
+  const remoteCfg = new Map((config.remotes || []).map((r) => [r.id, r]));
 
-  const state = { lights: {}, acs: {}, scene: null };
+  const state = { lights: {}, acs: {}, fans: {}, remotes: {}, scene: null };
   for (const l of config.lights) state.lights[l.id] = defaultLight(l);
   for (const a of config.acs) state.acs[a.id] = defaultAC(a, config.outdoorTemp);
+  for (const f of config.fans || []) state.fans[f.id] = defaultFan();
+  for (const r of config.remotes || []) state.remotes[r.id] = defaultRemote(r);
   // What each real AC can do, as reported by the native side. A simulated AC can do everything.
   const features = {};
 
@@ -38,6 +55,8 @@ export function createStore(config) {
     if (saved && saved.home === config.name) {
       for (const [id, s] of Object.entries(saved.lights || {})) if (state.lights[id]) Object.assign(state.lights[id], s);
       for (const [id, s] of Object.entries(saved.acs || {})) if (state.acs[id]) Object.assign(state.acs[id], s);
+      for (const [id, s] of Object.entries(saved.fans || {})) if (state.fans[id]) Object.assign(state.fans[id], s);
+      for (const [id, s] of Object.entries(saved.remotes || {})) if (state.remotes[id]) Object.assign(state.remotes[id], s);
       for (const [id, f] of Object.entries(saved.features || {})) if (state.acs[id]) features[id] = f;
       state.scene = saved.scene || null;
       restored = true;
@@ -61,7 +80,16 @@ export function createStore(config) {
       post('summary', summary());
       // The native shell passes this on to its other views of the same home (the panel
       // and the island each run their own store), which adopt it without re-sending.
-      if (!change.adopted) post('state', { lights: state.lights, acs: state.acs, scene: state.scene, source: change.source ?? store.source ?? null });
+      if (!change.adopted) {
+        post('state', {
+          lights: state.lights,
+          acs: state.acs,
+          fans: state.fans,
+          remotes: state.remotes,
+          scene: state.scene,
+          source: change.source ?? store.source ?? null,
+        });
+      }
     }
   }
 
@@ -141,7 +169,14 @@ export function createStore(config) {
     return true;
   }
 
-  function writeAC(id, patch, { remote = false } = {}) {
+  function fireAction(id, action, { repeat = 1, silent = false } = {}) {
+    if (silent || !isNative || !action || !action.type || action.type === 'simulated') return Promise.resolve();
+    const sent = call('action', { id, action, repeat: Math.max(1, Math.min(15, Math.round(repeat))) });
+    return Promise.race([sent, new Promise((resolve) => setTimeout(resolve, 25000))])
+      .catch((error) => { store.onDeviceError?.(id, error.message); });
+  }
+
+  function writeAC(id, patch, { remote = false, silent = false } = {}) {
     const cur = state.acs[id];
     const cfg = acCfg.get(id);
     if (!cur) return false;
@@ -154,19 +189,113 @@ export function createStore(config) {
     const before = Object.fromEntries(Object.keys(diff).map((k) => [k, cur[k]]));
     Object.assign(cur, clean);
     const { roomTemp, idle, ...sendable } = diff;
-    if (!remote && Object.keys(sendable).length) dispatch('ac', id, sendable, before);
+    if (!remote && !silent && Object.keys(sendable).length) {
+      if (hasIrButtons(cfg)) {
+        const ir = cfg.irButtons;
+        if ('on' in sendable) {
+          const act = sendable.on ? (ir.powerOn || ir.powerToggle) : (ir.powerOff || ir.powerToggle);
+          fireAction(id, act);
+        }
+        if ('target' in sendable) {
+          const delta = cur.target - before.target;
+          if (delta > 0 && ir.tempUp) fireAction(id, ir.tempUp, { repeat: delta });
+          else if (delta < 0 && ir.tempDown) fireAction(id, ir.tempDown, { repeat: -delta });
+        }
+        if ('mode' in sendable && ir.mode) fireAction(id, ir.mode);
+        if ('fan' in sendable && ir.fan) fireAction(id, ir.fan);
+      } else {
+        dispatch('ac', id, sendable, before);
+      }
+    }
+    return true;
+  }
+
+  function writeFan(id, patch, { remote = false, silent = false } = {}) {
+    const cur = state.fans[id];
+    const cfg = fanCfg.get(id);
+    if (!cur || !cfg) return false;
+    const clean = {};
+    if ('on' in patch) clean.on = Boolean(patch.on);
+    if ('speed' in patch) clean.speed = clamp(Math.round(Number(patch.speed)), 1, cfg.levels);
+    if ('lightOn' in patch && cfg.hasLight) clean.lightOn = Boolean(patch.lightOn);
+    if ('reverse' in patch && cfg.hasReverse) clean.reverse = Boolean(patch.reverse);
+    const diff = Object.fromEntries(Object.entries(clean).filter(([k, v]) => cur[k] !== v));
+    if (!Object.keys(diff).length) return false;
+    const before = Object.fromEntries(Object.keys(diff).map((k) => [k, cur[k]]));
+    Object.assign(cur, clean);
+
+    if (!remote && !silent) {
+      const a = cfg.actions || {};
+      if ('on' in diff) {
+        const act = diff.on ? (a.powerOn || a.power) : (a.powerOff || a.power);
+        fireAction(id, act);
+      }
+      if ('speed' in diff) {
+        const direct = a.speeds?.[String(cur.speed)];
+        if (direct && direct.type && direct.type !== 'simulated') {
+          fireAction(id, direct);
+        } else {
+          const delta = cur.speed - before.speed;
+          if (delta > 0 && a.speedUp) fireAction(id, a.speedUp, { repeat: delta });
+          else if (delta < 0 && a.speedDown) fireAction(id, a.speedDown, { repeat: -delta });
+        }
+      }
+      if ('lightOn' in diff) {
+        const act = diff.lightOn ? (a.lightOn || a.lightToggle) : (a.lightOff || a.lightToggle);
+        fireAction(id, act);
+      }
+      if ('reverse' in diff && a.reverse) {
+        fireAction(id, a.reverse);
+      }
+    }
+    return true;
+  }
+
+  function writeRemote(id, patch, { remote = false, silent = false } = {}) {
+    const cur = state.remotes[id];
+    const cfg = remoteCfg.get(id);
+    if (!cur || !cfg) return false;
+    const clean = {};
+    if ('on' in patch) clean.on = Boolean(patch.on);
+    if ('level' in patch && cfg.track?.enabled) {
+      const { min, max, step } = cfg.track;
+      const snapped = min + Math.round((Number(patch.level) - min) / step) * step;
+      clean.level = clamp(snapped, min, max);
+    }
+    if ('lastPressed' in patch) clean.lastPressed = Number(patch.lastPressed) || 0;
+    const diff = Object.fromEntries(Object.entries(clean).filter(([k, v]) => cur[k] !== v));
+    if (!Object.keys(diff).length) return false;
+    const before = Object.fromEntries(Object.keys(diff).map((k) => [k, cur[k]]));
+    Object.assign(cur, clean);
+
+    if (!remote && !silent) {
+      const pa = cfg.powerActions || {};
+      if ('on' in diff) {
+        const act = diff.on ? (pa.on || pa.toggle) : (pa.off || pa.toggle);
+        cur.lastPressed = Date.now();
+        fireAction(id, act);
+      }
+      if ('level' in diff && cfg.track?.enabled) {
+        const steps = Math.round((cur.level - before.level) / cfg.track.step);
+        cur.lastPressed = Date.now();
+        if (steps > 0 && cfg.track.upAction) fireAction(id, cfg.track.upAction, { repeat: steps });
+        else if (steps < 0 && cfg.track.downAction) fireAction(id, cfg.track.downAction, { repeat: -steps });
+      }
+    }
     return true;
   }
 
   function summary() {
     const lights = Object.values(state.lights);
     const acs = Object.entries(state.acs).filter(([, a]) => a.on);
+    const fansOn = Object.values(state.fans).filter((f) => f.on).length;
     return {
       lightsOn: lights.filter((l) => l.on).length,
       lightsTotal: lights.length,
       acOn: acs.length,
       acTarget: acs.length ? acs[0][1].target : null,
       acMode: acs.length ? acs[0][1].mode : null,
+      fansOn,
     };
   }
 
@@ -176,6 +305,8 @@ export function createStore(config) {
     restored,
     lightCfg,
     acCfg,
+    fanCfg,
+    remoteCfg,
     summary,
     /** Set by the UI: called with (device id, message) when a real device refuses a change. */
     onDeviceError: null,
@@ -200,8 +331,31 @@ export function createStore(config) {
       if (any) { state.scene = null; emit({ type: 'bulk' }); }
     },
 
-    setAC(id, patch) {
-      if (writeAC(id, patch)) emit({ type: 'ac', id });
+    setAC(id, patch, opts = {}) {
+      if (writeAC(id, patch, opts)) emit({ type: 'ac', id });
+    },
+
+    setFan(id, patch, opts = {}) {
+      if (writeFan(id, patch, opts)) emit({ type: 'fan', id });
+    },
+
+    setRemote(id, patch, opts = {}) {
+      if (writeRemote(id, patch, opts)) emit({ type: 'remote', id });
+    },
+
+    pressRemoteButton(id, buttonId) {
+      const cfg = remoteCfg.get(id);
+      const cur = state.remotes[id];
+      if (!cfg || !cur) return;
+      const btn = cfg.buttons.find((b) => b.id === buttonId);
+      if (!btn) return;
+      cur.lastPressed = Date.now();
+      emit({ type: 'remote', id });
+      fireAction(id, btn.action);
+    },
+
+    fireCustomAction(id, action, repeat = 1) {
+      return fireAction(id, action, { repeat });
     },
 
     applyScene(sceneId) {
@@ -222,7 +376,7 @@ export function createStore(config) {
     },
 
     /** Reports the state again, for a view that has only just started. */
-    share() { post('state', { lights: state.lights, acs: state.acs, scene: state.scene }); },
+    share() { post('state', { lights: state.lights, acs: state.acs, fans: state.fans, remotes: state.remotes, scene: state.scene }); },
 
     // The state of another view of this home (see emit). Nothing goes to the devices:
     // the view where the change was made has already sent it.
@@ -230,6 +384,8 @@ export function createStore(config) {
       let any = false;
       for (const [id, s] of Object.entries(other.lights || {})) any = writeLight(id, s, { remote: true }) || any;
       for (const [id, s] of Object.entries(other.acs || {})) any = writeAC(id, s, { remote: true }) || any;
+      for (const [id, s] of Object.entries(other.fans || {})) any = writeFan(id, s, { remote: true }) || any;
+      for (const [id, s] of Object.entries(other.remotes || {})) any = writeRemote(id, s, { remote: true }) || any;
       const scene = other.scene ?? null;
       if (scene !== state.scene) { state.scene = scene; any = true; }
       if (any) emit({ type: 'bulk', remote: true, adopted: true, source: other.source || null });

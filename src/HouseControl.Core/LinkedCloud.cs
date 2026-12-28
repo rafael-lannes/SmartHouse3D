@@ -25,6 +25,12 @@ public interface ILinkedCloud
     Task<JsonObject?> PollAsync(IReadOnlyDictionary<string, (string Kind, JsonObject Link)> links);
     /// <summary>Every device of the account, in the editor's terms.</summary>
     Task<IReadOnlyList<JsonObject>> DevicesAsync();
+    /// <summary>Tap-to-Run scenes configured in the user's Smart Life homes (useful for IR/RF &amp; DIY remotes).</summary>
+    Task<IReadOnlyList<JsonObject>> ScenesAsync() => Task.FromResult<IReadOnlyList<JsonObject>>([]);
+    /// <summary>Triggers a Smart Life Tap-to-Run scene.</summary>
+    Task TriggerSceneAsync(string homeId, string sceneId, EventLog log) => Task.CompletedTask;
+    /// <summary>Sends a single raw DP command directly to a Tuya/Smart Life device.</summary>
+    Task SendRawCommandAsync(string deviceId, string code, JsonNode? value, EventLog log) => Task.CompletedTask;
 }
 
 /// <summary>The parts of a change that did not reach the device; the panel rolls back only those.</summary>

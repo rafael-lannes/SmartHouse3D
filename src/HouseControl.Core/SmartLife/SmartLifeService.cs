@@ -215,6 +215,47 @@ internal sealed class SmartLifeService : IDeviceCloud
             body: new JsonObject { ["commands"] = Loose.Array(commands.Select(c => c.DeepClone())) });
     }
 
+    /// <summary>
+    /// Tap-to-Run scenes in every Smart Life home of this account. In Tuya's sharing API,
+    /// DIY IR and RF remotes do not expose button DPs directly, so triggering Smart Life
+    /// Tap-to-Run scenes is the reliable way to press any learned IR/RF button.
+    /// </summary>
+    public async Task<List<JsonObject>> ListScenesAsync()
+    {
+        var scenes = new List<JsonObject>();
+        var homes = (await RequestAsync("GET", "/v1.0/m/life/users/homes")).AsObjects() ?? [];
+        foreach (var home in homes)
+        {
+            if (home["ownerId"].AsText() is not { } homeId) continue;
+            var homeName = home["name"].AsString() ?? "";
+            var list = (await RequestAsync("GET", "/v1.0/m/scene/ha/home/scenes",
+                new JsonObject { ["homeId"] = homeId })).AsObjects() ?? [];
+            foreach (var s in list)
+            {
+                var sceneId = s["scene_id"].AsText() ?? s["sceneId"].AsText() ?? s["id"].AsText();
+                if (string.IsNullOrEmpty(sceneId)) continue;
+                scenes.Add(new JsonObject
+                {
+                    ["id"] = sceneId,
+                    ["homeId"] = homeId,
+                    ["home"] = homeName,
+                    ["name"] = s["name"].AsString() ?? sceneId,
+                    ["enabled"] = s["enabled"].AsBool() ?? true,
+                });
+            }
+        }
+        return scenes;
+    }
+
+    /// <summary>Executes a Smart Life Tap-to-Run scene.</summary>
+    public async Task TriggerSceneAsync(string homeId, string sceneId)
+    {
+        if (string.IsNullOrWhiteSpace(homeId) || string.IsNullOrWhiteSpace(sceneId))
+            throw new TuyaFailure("Smart Life scene is missing homeId or sceneId.");
+        await RequestAsync("POST", "/v1.0/m/scene/ha/trigger",
+            body: new JsonObject { ["homeId"] = homeId, ["sceneId"] = sceneId });
+    }
+
     /// <summary>Read-only snapshot for diagnostics: raw status and specification of the given devices.</summary>
     public async Task<JsonObject> DiagnosticsAsync(IReadOnlyList<string> ids)
     {

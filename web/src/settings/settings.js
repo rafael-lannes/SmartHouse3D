@@ -5,44 +5,56 @@ import './settings.css';
 import { h } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { isNative, post, call, incoming } from '../bridge.js';
+import { L, setLang } from '../i18n.js';
 
-const PANES = [
-  { id: 'general', name: 'General', icon: 'settings' },
-  { id: 'island', name: 'Island', icon: 'box' },
-  { id: 'widget', name: 'Desktop widget', icon: 'laptop' },
-  { id: 'home', name: 'Home', icon: 'home' },
-  { id: 'connections', name: 'Connections', icon: 'link' },
-  { id: 'iphone', name: 'Phone', icon: 'phone' },
-  { id: 'ai', name: 'AI Access', icon: 'sparkles' },
-  { id: 'shortcuts', name: 'Getting around', icon: 'key' },
-  { id: 'about', name: 'About', icon: 'book' },
+const PANES = () => [
+  { id: 'general', name: L('General', 'Geral'), icon: 'settings' },
+  { id: 'island', name: L('Island', 'Ilha'), icon: 'box' },
+  { id: 'widget', name: L('Desktop widget', 'Widget da área de trabalho'), icon: 'laptop' },
+  { id: 'home', name: L('Home', 'Casa'), icon: 'home' },
+  { id: 'connections', name: L('Connections', 'Conexões'), icon: 'link' },
+  { id: 'iphone', name: L('Phone', 'Celular'), icon: 'phone' },
+  { id: 'ai', name: L('AI Access', 'Acesso de IA'), icon: 'sparkles' },
+  { id: 'shortcuts', name: L('Getting around', 'Atalhos e uso'), icon: 'key' },
+  { id: 'about', name: L('About', 'Sobre'), icon: 'book' },
 ];
 
-const SERVICES = [
-  { id: 'smartlife', name: 'Smart Life', tint: '#ff8a3d', icon: 'plug', off: 'Not signed in', on: () => 'Signed in' },
-  { id: 'homeassistant', name: 'Home Assistant', tint: '#41bdf5', icon: 'homeassistant', off: 'Not connected', on: (i) => i.name || 'Connected' },
-  { id: 'hue', name: 'Philips Hue', tint: '#8f7bff', icon: 'bridge', off: 'Not paired', on: (i) => i.name || 'Connected' },
+const SERVICES = () => [
+  { id: 'smartlife', name: 'Smart Life', tint: '#ff8a3d', icon: 'plug', off: L('Not signed in', 'Não conectado'), on: () => L('Signed in', 'Conectado') },
+  { id: 'homeassistant', name: 'Home Assistant', tint: '#41bdf5', icon: 'homeassistant', off: L('Not connected', 'Não conectado'), on: (i) => i.name || L('Connected', 'Conectado') },
+  { id: 'hue', name: 'Philips Hue', tint: '#8f7bff', icon: 'bridge', off: L('Not paired', 'Não pareado'), on: (i) => i.name || L('Connected', 'Conectado') },
 ];
 
 export function bootSettings(root) {
   const boot = window.__HOUSE_BOOT__ || {};
   let state = boot.settings || sample();
+  if (state.resolvedLanguage) setLang(state.resolvedLanguage);
   let pane = boot.pane || new URLSearchParams(location.search).get('pane') || 'general';
-  if (!PANES.some((p) => p.id === pane)) pane = 'general';
+  if (!PANES().some((p) => p.id === pane)) pane = 'general';
 
   const nav = h('nav.s-nav');
   const content = h('main.s-content');
+  const brandVersion = h('small');
   root.replaceChildren(h('div.s-app', h('aside.s-side',
-    h('div.s-brand', h('span.s-logo', icon('home', 18, 2)), h('div', h('b', 'House Control'), h('small', `Version ${state.version}`))),
+    h('div.s-brand', h('span.s-logo', icon('home', 18, 2)), h('div', h('b', 'SmartHouse3D'), brandVersion)),
     nav), content));
 
   const set = (key, value) => {
     if (isNative) post('settings.set', { key, value });
-    else { state = { ...state, [key]: value }; render(); }
+    else {
+      const extra = key === 'language' ? { resolvedLanguage: value === 'auto' ? undefined : value } : {};
+      state = { ...state, [key]: value, ...extra };
+      if (key === 'language') setLang(value);
+      render();
+    }
   };
 
-  incoming.settingsChanged = (next) => { state = next; render(); };
-  incoming.showPane = (id) => { if (PANES.some((p) => p.id === id)) { pane = id; render(); } };
+  incoming.settingsChanged = (next) => {
+    state = next;
+    if (next.resolvedLanguage) setLang(next.resolvedLanguage);
+    render();
+  };
+  incoming.showPane = (id) => { if (PANES().some((p) => p.id === id)) { pane = id; render(); } };
 
   window.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape' && !recording) window.close?.();
@@ -54,7 +66,7 @@ export function bootSettings(root) {
     const el = h('button.s-toggle', { role: 'switch', 'aria-checked': String(Boolean(on)), 'aria-label': label,
       onclick: () => onChange(!on) }, h('i'));
     el.classList.toggle('on', Boolean(on));
-    return h('div.s-toggle-wrap', h('span.s-toggle-text', on ? 'On' : 'Off'), el);
+    return h('div.s-toggle-wrap', h('span.s-toggle-text', on ? L('On', 'Ligado') : L('Off', 'Desligado')), el);
   }
 
   function choice(value, options, onChange, label) {
@@ -70,7 +82,6 @@ export function bootSettings(root) {
     return el;
   }
 
-  // A slider that says its value and only reports it once the thumb is let go.
   function range(value, min, max, step, onChange, label) {
     const out = h('span.s-range-value', `${value}%`);
     const input = h('input.s-range', { type: 'range', min, max, step, value, 'aria-label': label });
@@ -95,26 +106,39 @@ export function bootSettings(root) {
     const startup = state.startWithWindows;
     return [
       group(
-        row('power', 'Start with Windows', startup === 'disabled'
-          ? 'Switched off in Task Manager → Startup apps. Turn it on here to allow it again.'
-          : 'House Control waits in the tray from the moment you sign in.',
-        toggle(startup === 'on', (on) => set('startWithWindows', on), 'Start with Windows')),
-        row('key', 'Keyboard shortcut', state.hotkeyProblem || 'Opens and closes the panel from anywhere.',
-          h('div.s-inline', hotkeyButton(), toggle(state.hotkeyEnabled, (on) => set('hotkeyEnabled', on), 'Keyboard shortcut'))),
-        row('bulb', 'Count lights in the tray icon', 'A small badge on the house says how many lights are on.',
-          toggle(state.trayBadge, (on) => set('trayBadge', on), 'Count lights in the tray icon')),
+        row('globe', L('Language', 'Idioma'),
+          L('Choose the interface language for the panel, editor, settings and tray menu.', 'Escolha o idioma do painel, editor, configurações e menu da bandeja.'),
+          select(state.language || 'auto', [
+            ['auto', L('Auto (Windows)', 'Automático (Windows)')],
+            ['pt-BR', 'Português (Brasil)'],
+            ['en', 'English'],
+          ], (v) => set('language', v), L('Language', 'Idioma'))),
+        row('power', L('Start with Windows', 'Iniciar com o Windows'), startup === 'disabled'
+          ? L('Switched off in Task Manager → Startup apps. Turn it on here to allow it again.', 'Desativado no Gerenciador de Tarefas → Aplicativos de inicialização. Ative aqui para permitir novamente.')
+          : L('SmartHouse3D waits in the tray from the moment you sign in.', 'O SmartHouse3D fica pronto na bandeja assim que você faz login.'),
+        toggle(startup === 'on', (on) => set('startWithWindows', on), L('Start with Windows', 'Iniciar com o Windows'))),
+        row('key', L('Keyboard shortcut', 'Atalho de teclado'), state.hotkeyProblem || L('Opens and closes the panel from anywhere.', 'Abre e fecha o painel de qualquer lugar.'),
+          h('div.s-inline', hotkeyButton(), toggle(state.hotkeyEnabled, (on) => set('hotkeyEnabled', on), L('Keyboard shortcut', 'Atalho de teclado')))),
+        row('bulb', L('Count lights in the tray icon', 'Contar luzes no ícone da bandeja'),
+          L('A small badge on the house says how many lights are on.', 'Um selo na casinha indica quantas luzes estão acesas.'),
+          toggle(state.trayBadge, (on) => set('trayBadge', on), L('Count lights in the tray icon', 'Contar luzes no ícone da bandeja'))),
       ),
-      h('h3.s-sub', 'From the taskbar'),
+      h('h3.s-sub', L('From the taskbar', 'Na barra de tarefas')),
       group(
-        row('home', 'Pin House Control to the taskbar', 'Right-click its icon in Start → Pin to taskbar. A click on the pinned button opens the panel right above it; a right-click lists your scenes and All lights off.'),
-        row('list', 'Tray icon', 'Click it to open the panel, right-click it for scenes, the island, the widget and more. Drag it out of the overflow corner (˄) onto the taskbar to keep it in sight.'),
+        row('home', L('Pin SmartHouse3D to the taskbar', 'Fixar SmartHouse3D na barra de tarefas'),
+          L('Right-click its icon in Start → Pin to taskbar. A click on the pinned button opens the panel right above it; a right-click lists your scenes and All lights off.',
+            'Clique com o botão direito no ícone no Menu Iniciar → Fixar na barra de tarefas. Um clique abre o painel logo acima; o botão direito mostra suas cenas e Desligar todas as luzes.')),
+        row('list', L('Tray icon', 'Ícone da bandeja'),
+          L('Click it to open the panel, right-click it for scenes, the island, the widget and more. Drag it out of the overflow corner (˄) onto the taskbar to keep it in sight.',
+            'Clique para abrir o painel ou com o botão direito para cenas, ilha, widget e configurações. Arraste-o da seta (˄) para mantê-lo sempre visível.')),
       ),
     ];
   }
 
   let recording = false;
   function hotkeyButton() {
-    const el = h('button.s-key', { title: 'Click, then press the new shortcut' }, recording ? 'Press keys…' : state.hotkeyText);
+    const el = h('button.s-key', { title: L('Click, then press the new shortcut', 'Clique e pressione o novo atalho') },
+      recording ? L('Press keys…', 'Pressione as teclas…') : state.hotkeyText);
     el.classList.toggle('recording', recording);
     el.onclick = () => { recording = true; render(); };
     return el;
@@ -141,26 +165,44 @@ export function bootSettings(root) {
     const on = state.islandEnabled;
     const displays = state.displays || [];
     return [
-      h('p.s-lead', 'A small black tab hangs from the top edge of your screen. Rest the pointer on it and it opens into a live 3D model of your home, with scenes and every device one click away. When something changes elsewhere, it peeks out to say so.'),
-      group(row('box', 'Show the island', 'It never takes the keyboard from the app you are working in, and lets every click through while it is closed.',
-        toggle(on, (v) => set('islandEnabled', v), 'Show the island'))),
+      h('p.s-lead', L(
+        'A small black tab hangs from the top edge of your screen. Rest the pointer on it and it opens into a live 3D model of your home, with scenes and every device one click away. When something changes elsewhere, it peeks out to say so.',
+        'Uma pequena aba preta fica no topo da tela. Ao passar o mouse sobre ela, abre o modelo 3D ao vivo da sua casa com cenas e dispositivos a um clique. Quando algo muda em outro lugar, ela aparece brevemente para avisar.',
+      )),
+      group(row('box', L('Show the island', 'Mostrar a ilha'),
+        L('It never takes the keyboard from the app you are working in, and lets every click through while it is closed.',
+          'Nunca rouba o foco do teclado do app em uso e deixa cliques passarem enquanto está recolhida.'),
+        toggle(on, (v) => set('islandEnabled', v), L('Show the island', 'Mostrar a ilha')))),
       h('div.s-dim', { class: on ? 's-dim' : 's-dim off' },
         group(
-          row('fit', 'At rest', 'A tab with how many lights are on, or only a thin line until the pointer comes.',
-            choice(state.islandRest, [['tab', 'Tab'], ['slim', 'Slim line']], (v) => set('islandRest', v), 'At rest')),
-          row('fit', 'Width', 'Compact is only as wide as what it shows; Wide matches a MacBook’s notch.',
-            choice(state.islandWidth || 'compact', [['compact', 'Compact'], ['medium', 'Medium'], ['wide', 'Wide']], (v) => set('islandWidth', v), 'Width')),
-          row('dim', 'Opacity', 'How solid its black is while it rests or peeks, so you can see what is under it.',
-            range(state.islandOpacity ?? 80, 20, 100, 5, (v) => set('islandOpacity', v), 'Opacity')),
-          row('clock', 'Opens after', 'How long the pointer rests on it first, so passing by does nothing.',
-            choice(String(delayBucket(state.islandDelay)), [['120', 'Quickly'], ['220', 'Normal'], ['450', 'Slowly']],
-              (v) => set('islandDelay', Number(v)), 'Opens after')),
-          row('activity', 'Peek when something changes', 'A lamp switched from your phone, a scene picked in the panel: it shows what happened for a moment.',
-            toggle(state.islandPeek, (v) => set('islandPeek', v), 'Peek when something changes')),
-          row('film', 'Hide while an app is full screen', 'Steps aside for games, videos and presentations, the way notifications do.',
-            toggle(state.islandHideInFullscreen, (v) => set('islandHideInFullscreen', v), 'Hide while an app is full screen')),
+          row('fit', L('At rest', 'Em repouso'),
+            L('A tab with how many lights are on, or only a thin line until the pointer comes.',
+              'Uma aba indicando quantas luzes estão acesas, ou apenas uma linha fina até o mouse chegar.'),
+            choice(state.islandRest, [['tab', L('Tab', 'Aba')], ['slim', L('Slim line', 'Linha fina')]], (v) => set('islandRest', v), L('At rest', 'Em repouso'))),
+          row('fit', L('Width', 'Largura'),
+            L('Compact is only as wide as what it shows; Wide matches a MacBook’s notch.',
+              'Compacta ocupa só o espaço necessário; Larga tem a largura do notch de um MacBook.'),
+            choice(state.islandWidth || 'compact', [['compact', L('Compact', 'Compacta')], ['medium', L('Medium', 'Média')], ['wide', L('Wide', 'Larga')]], (v) => set('islandWidth', v), L('Width', 'Largura'))),
+          row('dim', L('Opacity', 'Opacidade'),
+            L('How solid its black is while it rests or peeks, so you can see what is under it.',
+              'Define a transparência da aba em repouso para enxergar o que está atrás.'),
+            range(state.islandOpacity ?? 80, 20, 100, 5, (v) => set('islandOpacity', v), L('Opacity', 'Opacidade'))),
+          row('clock', L('Opens after', 'Tempo para abrir'),
+            L('How long the pointer rests on it first, so passing by does nothing.',
+              'Quanto tempo o mouse precisa ficar parado em cima antes de abrir.'),
+            choice(String(delayBucket(state.islandDelay)), [['120', L('Quickly', 'Rápido')], ['220', L('Normal', 'Normal')], ['450', L('Slowly', 'Devagar')]],
+              (v) => set('islandDelay', Number(v)), L('Opens after', 'Tempo para abrir'))),
+          row('activity', L('Peek when something changes', 'Avisar quando algo mudar'),
+            L('A lamp switched from your phone, a scene picked in the panel: it shows what happened for a moment.',
+              'Se uma luz for acionada pelo celular ou por uma cena, ela mostra rapidamente a mudança.'),
+            toggle(state.islandPeek, (v) => set('islandPeek', v), L('Peek when something changes', 'Avisar quando algo mudar'))),
+          row('film', L('Hide while an app is full screen', 'Ocultar em tela cheia'),
+            L('Steps aside for games, videos and presentations, the way notifications do.',
+              'Fica oculta durante jogos, vídeos e apresentações em tela cheia.'),
+            toggle(state.islandHideInFullscreen, (v) => set('islandHideInFullscreen', v), L('Hide while an app is full screen', 'Ocultar em tela cheia'))),
           displays.length > 1
-            ? row('laptop', 'Display', 'Which screen it lives on.', select(state.islandDisplay, displays.map((d) => [d.id, d.name]), (v) => set('islandDisplay', v), 'Display'))
+            ? row('laptop', L('Display', 'Monitor'), L('Which screen it lives on.', 'Em qual tela a ilha aparece.'),
+                select(state.islandDisplay, displays.map((d) => [d.id, d.name]), (v) => set('islandDisplay', v), L('Display', 'Monitor')))
             : null,
         )),
     ];
@@ -171,12 +213,18 @@ export function bootSettings(root) {
   function widget() {
     const on = state.widgetEnabled;
     return [
-      h('p.s-lead', 'Your home on the desktop, under every window: the 3D model, the scenes and the devices, live. Drag it by its title to put it where you like.'),
+      h('p.s-lead', L(
+        'Your home on the desktop, under every window: the 3D model, the scenes and the devices, live. Drag it by its title to put it where you like.',
+        'Sua casa na área de trabalho, atrás das janelas: modelo 3D, cenas e dispositivos ao vivo. Arraste pelo título para posicionar onde preferir.',
+      )),
       group(
-        row('laptop', 'Show on the desktop', null, toggle(on, (v) => set('widgetEnabled', v), 'Show on the desktop')),
-        row('shield', 'Lock its position', 'It stays where it is, and its title no longer moves it.',
-          toggle(state.widgetLocked, (v) => set('widgetLocked', v), 'Lock its position')),
-        row('rotate', 'Put it back in the corner', 'The top right of the main display.', button('Reset position', () => post('settings.resetWidget'))),
+        row('laptop', L('Show on the desktop', 'Mostrar na área de trabalho'), null, toggle(on, (v) => set('widgetEnabled', v), L('Show on the desktop', 'Mostrar na área de trabalho'))),
+        row('shield', L('Lock its position', 'Travar posição'),
+          L('It stays where it is, and its title no longer moves it.', 'Mantém o widget fixo sem mover ao arrastar o título.'),
+          toggle(state.widgetLocked, (v) => set('widgetLocked', v), L('Lock its position', 'Travar posição'))),
+        row('rotate', L('Put it back in the corner', 'Voltar ao canto padrão'),
+          L('The top right of the main display.', 'Canto superior direito do monitor principal.'),
+          button(L('Reset position', 'Redefinir posição'), () => post('settings.resetWidget'))),
       ),
     ];
   }
@@ -185,14 +233,23 @@ export function bootSettings(root) {
     const plans = state.plans || [];
     return [
       group(
-        row('map', 'Floor plan', 'Your own home, or one of the two demo plans to try things with.',
-          select(state.activePlan, plans.map((p) => [p.id, p.name]), (v) => set('plan', v), 'Floor plan')),
-        row('home', 'Edit home', 'Draw rooms, add furniture, place lamps and air conditioners, link them to real devices.',
-          button('Open editor', () => post('openEditor'), true)),
-        row('folder', 'Load a floor plan', 'Use a plan file someone shared, or one you wrote by hand.', button('Choose file…', () => post('loadPlan'))),
-        row('list', 'Plan file', 'Where your plan is kept.', button('Show in Explorer', () => post('revealPlan'))),
-        row('activity', 'Device log', 'What was sent to real devices and what they answered. The first place to look when a device does not react.',
-          button('Show in Explorer', () => post('revealLog'))),
+        row('map', L('Floor plan', 'Planta da casa'),
+          L('Your own home, or one of the two demo plans to try things with.', 'Sua própria casa ou uma das duas plantas de demonstração.'),
+          select(state.activePlan, plans.map((p) => [p.id, p.name]), (v) => set('plan', v), L('Floor plan', 'Planta da casa'))),
+        row('home', L('Edit home', 'Editar casa'),
+          L('Draw rooms, add furniture, place lamps, ACs, fans and IR/RF remotes, and link real devices.',
+            'Desenhe cômodos, adicione móveis, luzes, ar-condicionado, ventiladores e controles IR/RF.'),
+          button(L('Open editor', 'Abrir editor'), () => post('openEditor'), true)),
+        row('folder', L('Load a floor plan', 'Carregar planta'),
+          L('Use a plan file someone shared, or one you wrote by hand.', 'Importe um arquivo JSON de planta salvo anteriormente.'),
+          button(L('Choose file…', 'Escolher arquivo…'), () => post('loadPlan'))),
+        row('list', L('Plan file', 'Arquivo da planta'),
+          L('Where your plan is kept.', 'Onde sua planta fica salva no PC.'),
+          button(L('Show in Explorer', 'Mostrar no Explorer'), () => post('revealPlan'))),
+        row('activity', L('Device log', 'Log de dispositivos'),
+          L('What was sent to real devices and what they answered. The first place to look when a device does not react.',
+            'Registro dos comandos enviados aos dispositivos e suas respostas.'),
+          button(L('Show in Explorer', 'Mostrar no Explorer'), () => post('revealLog'))),
       ),
     ];
   }
@@ -200,55 +257,76 @@ export function bootSettings(root) {
   function connections() {
     const services = state.services || {};
     return [
-      h('p.s-lead', 'Connect the platforms your lights and air conditioners live on, then link each lamp and AC of the plan to its real device in the editor.'),
-      group(...SERVICES.map((s) => {
+      h('p.s-lead', L(
+        'Connect the platforms your devices live on, then link each device of the plan in the editor.',
+        'Conecte as plataformas onde seus dispositivos estão e vincule cada item da planta no editor.',
+      )),
+      group(...SERVICES().map((s) => {
         const info = services[s.id] || {};
         const connected = Boolean(info.connected);
         return row(null, h('span.s-service', h('span.s-service-icon', { style: { background: s.tint } }, icon(s.icon, 16, 2)), s.name),
           h('span', { class: connected ? 's-ok' : '' }, connected ? s.on(info) : s.off),
-          button(connected ? 'Manage…' : 'Connect…', () => post('openEditor', { section: `service:${s.id}` }), !connected));
+          button(connected ? L('Manage…', 'Gerenciar…') : L('Connect…', 'Conectar…'), () => post('openEditor', { section: `service:${s.id}` }), !connected));
       })),
-      h('p.s-note', 'Smart Life is reached through Tuya\'s cloud; Home Assistant and Hue work on your own network. Sign-ins stay on this PC, encrypted for your Windows account.'),
+      h('p.s-note', L(
+        'Smart Life is reached through Tuya\'s cloud; Home Assistant and Hue work on your own network. Sign-ins stay on this PC, encrypted for your Windows account.',
+        'Smart Life conecta pela nuvem Tuya; Home Assistant e Hue funcionam na sua rede local. Credenciais ficam salvas apenas neste PC, criptografadas para sua conta Windows.',
+      )),
     ];
   }
 
   function iphone() {
     const phones = state.phones || [];
     return [
-      h('p.s-lead', 'Pair the House Control app for Android or iPhone with this PC and your floor plan, device links and Home Assistant and Hue connections stay the same on both, whichever one you edit. The phone sees this PC just like a Mac.'),
+      h('p.s-lead', L(
+        'Pair the House Control app for Android or iPhone with this PC and your floor plan, device links and Home Assistant and Hue connections stay the same on both, whichever one you edit.',
+        'Pareie o app House Control (Android/iPhone) com este PC para sincronizar planta, vínculos de dispositivos e conexões Home Assistant e Hue.',
+      )),
       group(
-        row('phone', 'Pair Phone', state.paired
-          ? (phones.length ? `Connected: ${phones.join(', ')}` : 'Paired. A phone connects while House Control is open on it, on the same Wi-Fi.')
-          : 'Show a QR code to scan with the phone app: Settings → Pair with Mac or PC (Pair with Mac in older versions).',
-        button(state.paired ? 'Show code…' : 'Pair…', () => post('pairPhone'), !state.paired)),
-        row('laptop', 'Name on the network', 'What the phone shows for this PC: its Windows device name.', h('span.s-muted', state.computerName || '')),
+        row('phone', L('Pair Phone', 'Parear celular'), state.paired
+          ? (phones.length ? L(`Connected: ${phones.join(', ')}`, `Conectado: ${phones.join(', ')}`)
+            : L('Paired. A phone connects while House Control is open on it, on the same Wi-Fi.', 'Pareado. O celular conecta automaticamente quando o app está aberto no mesmo Wi-Fi.'))
+          : L('Show a QR code to scan with the phone app: Settings → Pair with Mac or PC.', 'Mostra um QR Code para escanear pelo app no celular: Configurações → Parear com Mac ou PC.'),
+        button(state.paired ? L('Show code…', 'Mostrar código…') : L('Pair…', 'Parear…'), () => post('pairPhone'), !state.paired)),
+        row('laptop', L('Name on the network', 'Nome na rede'),
+          L('What the phone shows for this PC: its Windows device name.', 'Nome exibido no celular para este computador.'),
+          h('span.s-muted', state.computerName || '')),
       ),
-      h('p.s-note', 'Both devices talk directly on your local network, encrypted with the key in the QR code; nothing goes through a server. Apple Home devices an iPhone shares can be linked in the editor and are switched from the phone.'),
+      h('p.s-note', L(
+        'Both devices talk directly on your local network, encrypted with the key in the QR code; nothing goes through a server.',
+        'Os dispositivos se comunicam diretamente pela rede local, criptografados pela chave do QR Code, sem passar por servidor externo.',
+      )),
     ];
   }
 
   function ai() {
     return [
-      h('p.s-lead', 'Give ChatGPT, Claude or any AI assistant a private link — or connect it over MCP — and it can run your lights and air conditioners, and rebuild rooms in the 3D model from your photos. Served by this PC; Stop ends it.'),
-      group(row('sparkles', 'AI Access', state.aiLive ? 'Live: an assistant can use the link now.' : 'Off',
-        h('div.s-inline', state.aiLive ? button('Stop', () => post('stopAgent')) : null, button(state.aiLive ? 'Open…' : 'Set up…', () => post('openAgent'), !state.aiLive)))),
+      h('p.s-lead', L(
+        'Give ChatGPT, Claude or any AI assistant a private link — or connect it over MCP — and it can run your lights and air conditioners, and rebuild rooms in the 3D model from your photos. Served by this PC; Stop ends it.',
+        'Dê ao ChatGPT, Claude ou qualquer assistente de IA um link privado — ou conecte via MCP — para controlar seus dispositivos e editar cômodos a partir de fotos. Hospedado no seu PC; clicar em Parar encerra na hora.',
+      )),
+      group(row('sparkles', L('AI Access', 'Acesso de IA'),
+        state.aiLive ? L('Live: an assistant can use the link now.', 'Ativo: um assistente pode usar o link agora.') : L('Off', 'Desligado'),
+        h('div.s-inline',
+          state.aiLive ? button(L('Stop', 'Parar'), () => post('stopAgent')) : null,
+          button(state.aiLive ? L('Open…', 'Abrir…') : L('Set up…', 'Configurar…'), () => post('openAgent'), !state.aiLive)))),
     ];
   }
 
   function shortcuts() {
     const rows = [
-      [state.hotkeyText, 'Open or close the panel, from anywhere'],
-      ['Click the tray icon', 'Open or close the panel'],
-      ['Right-click the tray icon', 'Scenes, all lights, the island, the widget, Settings'],
-      ['Right-click the taskbar button', 'Scenes and the everyday commands (once pinned)'],
-      ['Click a lamp in 3D, or its tile', 'Switch it on or off'],
-      ['Drag sideways across a light tile', 'Dim it'],
-      ['Click an AC, or its tile', 'Temperature, mode and fan speed'],
-      ['Click a room', 'Zoom in on it and list only its devices'],
-      ['Drag the 3D view / scroll over it', 'Rotate / zoom'],
-      ['Esc', 'Back, then close'],
-      ['Ctrl+,', 'Settings'],
-      ['Ctrl+Z / Ctrl+Y, Ctrl+S', 'Undo / redo and save in the editor'],
+      [state.hotkeyText, L('Open or close the panel, from anywhere', 'Abrir ou fechar o painel de qualquer lugar')],
+      [L('Click the tray icon', 'Clicar no ícone da bandeja'), L('Open or close the panel', 'Abrir ou fechar o painel')],
+      [L('Right-click the tray icon', 'Botão direito no ícone da bandeja'), L('Scenes, all lights, the island, the widget, Settings', 'Cenas, luzes, ilha, widget e Configurações')],
+      [L('Right-click the taskbar button', 'Botão direito na barra de tarefas'), L('Scenes and the everyday commands (once pinned)', 'Cenas e atalhos rápidos (quando fixado)')],
+      [L('Click a lamp in 3D, or its tile', 'Clicar em uma luz no 3D ou card'), L('Switch it on or off', 'Ligar ou desligar')],
+      [L('Drag sideways across a light tile', 'Arrastar lateralmente um card de luz'), L('Dim it', 'Ajustar o brilho')],
+      [L('Click an AC, fan or remote', 'Clicar em AC, ventilador ou controle'), L('Full remote controls, speed and tracking', 'Controle completo, velocidades e níveis')],
+      [L('Click a room', 'Clicar em um cômodo'), L('Zoom in on it and list only its devices', 'Focar no cômodo e filtrar seus dispositivos')],
+      [L('Drag the 3D view / scroll over it', 'Arrastar o 3D / rolar o mouse'), L('Rotate / zoom', 'Girar / dar zoom')],
+      ['Esc', L('Back, then close', 'Voltar e depois fechar')],
+      ['Ctrl+,', L('Settings', 'Configurações')],
+      ['Ctrl+Z / Ctrl+Y, Ctrl+S', L('Undo / redo and save in the editor', 'Desfazer / refazer e salvar no editor')],
     ];
     return [group(...rows.map(([keys, what]) => h('div.s-row.s-keyrow', h('kbd', keys), h('span', what))))];
   }
@@ -256,26 +334,38 @@ export function bootSettings(root) {
   function about() {
     return [
       h('div.s-about', h('span.s-logo.big', icon('home', 34, 1.8)),
-        h('div', h('h2', 'House Control'), h('p', `Version ${state.version} for Windows`),
-          h('p.s-muted', 'Your home as a live 3D model, in the taskbar, at the top of your screen and on your desktop.'))),
+        h('div', h('h2', 'SmartHouse3D'), h('p', L(`Version ${state.version} for Windows`, `Versão ${state.version} para Windows`)),
+          h('p.s-muted', L(
+            'Control your smart home from a live 3D model in the Windows system tray — supporting Wi-Fi, IR/RF & DIY devices.',
+            'Controle sua casa inteligente por um modelo 3D ao vivo na bandeja do Windows — com suporte a dispositivos Wi-Fi, IR/RF e DIY.',
+          )))),
       group(
-        row('book', 'Source code', 'Open source under the MIT license.', linkButton('GitHub', () => post('openLink', { url: 'https://github.com/0xProbabillity/house-control-windows' }))),
-        row('alert', 'Report a problem', 'Bugs and ideas are welcome.', linkButton('Issues', () => post('openLink', { url: 'https://github.com/0xProbabillity/house-control-windows/issues' }))),
-        row('phone', 'House Control for Mac and iPhone', 'The same home in the Mac\'s menu bar and on the iPhone.', linkButton('Learn more', () => post('openLink', { url: 'https://github.com/0xProbabillity/house-control' }))),
-        row('folder', 'Your data', state.dataDirectory || '%APPDATA%\\HouseControl', null),
+        row('book', L('Source code', 'Código-fonte'), L('Open source under the MIT license.', 'Código aberto sob licença MIT.'),
+          linkButton('GitHub', () => post('openLink', { url: 'https://github.com/rafael-lannes/SmartHouse3D' }))),
+        row('alert', L('Report a problem', 'Reportar um problema'), L('Bugs and ideas are welcome.', 'Relatos de bugs e sugestões são bem-vindos.'),
+          linkButton('Issues', () => post('openLink', { url: 'https://github.com/rafael-lannes/SmartHouse3D/issues' }))),
+        row('home', L('Original upstream project', 'Projeto original (upstream)'),
+          L('Extended fork of 0xProbabillity/house-control-windows (MIT).', 'Fork estendido de 0xProbabillity/house-control-windows (MIT).'),
+          linkButton('GitHub', () => post('openLink', { url: 'https://github.com/0xProbabillity/house-control-windows' }))),
+        row('folder', L('Your data', 'Seus dados'), state.dataDirectory || '%APPDATA%\\HouseControl', null),
       ),
-      h('p.s-note', 'Made by 0xProbability. Not affiliated with Tuya, Smart Life, Home Assistant or Signify (Philips Hue).'),
+      h('p.s-note', L(
+        'SmartHouse3D by Rafael Lannes, forked from House Control by 0xProbability (MIT License). Not affiliated with Tuya, Smart Life, Home Assistant or Signify (Philips Hue).',
+        'SmartHouse3D por Rafael Lannes, fork de House Control por 0xProbability (Licença MIT). Não afiliado à Tuya, Smart Life, Home Assistant ou Signify (Philips Hue).',
+      )),
     ];
   }
 
   const BUILD = { general, island, widget, home, connections, iphone, ai, shortcuts, about };
 
   function render() {
-    nav.replaceChildren(...PANES.map((p) => h(`button.s-nav-item${p.id === pane ? '.on' : ''}`, {
+    brandVersion.textContent = L(`Version ${state.version}`, `Versão ${state.version}`);
+    const panes = PANES();
+    nav.replaceChildren(...panes.map((p) => h(`button.s-nav-item${p.id === pane ? '.on' : ''}`, {
       onclick: () => { pane = p.id; render(); content.scrollTop = 0; },
       'aria-current': p.id === pane ? 'page' : null,
     }, icon(p.icon, 17), h('span', p.name))));
-    const current = PANES.find((p) => p.id === pane);
+    const current = panes.find((p) => p.id === pane) || panes[0];
     content.replaceChildren(h('h1', current.name), ...BUILD[pane]());
   }
 
@@ -288,12 +378,12 @@ function describeKeys(ev) {
     .filter(Boolean).join('+');
 }
 
-// In a browser (vite dev) there is no native side: a plausible state, so the page can be designed.
 function sample() {
   return {
-    version: '1.0.0', startWithWindows: 'on', hotkeyEnabled: true, hotkeyText: 'Ctrl+Alt+H', hotkeyProblem: '', trayBadge: true,
+    version: '1.1.5', language: 'auto', resolvedLanguage: 'pt-BR',
+    startWithWindows: 'on', hotkeyEnabled: true, hotkeyText: 'Ctrl+Alt+H', hotkeyProblem: '', trayBadge: true,
     islandEnabled: true, islandRest: 'tab', islandWidth: 'compact', islandOpacity: 80, islandDelay: 220, islandPeek: true, islandHideInFullscreen: true, islandDisplay: '',
-    displays: [{ id: '', name: 'Display 1 (main) · 1920×1080' }, { id: 'B', name: 'Display 2 · 2560×1440' }],
+    displays: [{ id: '', name: 'Display 1 (main) · 1920×1080' }, { id: 'B', name: 'Display 2 · 2560×1080' }],
     widgetEnabled: false, widgetLocked: false,
     plans: [{ id: 'home', name: 'Demo · Apartment' }, { id: 'studio', name: 'Demo · Studio' }], activePlan: 'home',
     services: { smartlife: { connected: false }, homeassistant: { connected: true, name: 'Home' }, hue: { connected: false } },

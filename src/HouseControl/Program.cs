@@ -57,9 +57,9 @@ internal static class WebView2Runtime
     public static void Explain()
     {
         var answer = MessageBox.Show(
-            "House Control needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11 and recent Windows 10.\n\n" +
+            "SmartHouse3D needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11 and recent Windows 10.\n\n" +
             "Open Microsoft's download page now?",
-            "House Control", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            "SmartHouse3D", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
         if (answer == DialogResult.Yes) Web.WebHost.OpenExternally("https://developer.microsoft.com/microsoft-edge/webview2/");
     }
 }

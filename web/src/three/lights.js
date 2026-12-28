@@ -166,6 +166,8 @@ export class LightUnit {
       m.receiveShadow = false;
       this.model.add(m);
     }
+    // When mounted inside a ceiling fan, the fan's own glass dome represents the fixture.
+    if (cfg.fanId) this.model.visible = false;
     this.group.add(this.model);
 
     this.glow = f.glow.map((m) => m.material);
@@ -176,8 +178,8 @@ export class LightUnit {
     }
 
     const [hw, hh, hd, hy] = f.hit;
-    this.hit = new THREE.Mesh(new THREE.BoxGeometry(hw, hh, hd), new THREE.MeshBasicMaterial());
-    this.hit.position.y = hy;
+    this.hit = new THREE.Mesh(new THREE.BoxGeometry(cfg.fanId ? 0.001 : hw, cfg.fanId ? 0.001 : hh, cfg.fanId ? 0.001 : hd), new THREE.MeshBasicMaterial());
+    this.hit.position.y = cfg.fanId ? -999 : hy;
     this.hit.visible = false;
     this.hit.userData = { kind: 'light', id: cfg.id };
     this.group.add(this.hit);

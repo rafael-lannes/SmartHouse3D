@@ -5,15 +5,22 @@ import { h } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { isNative, call } from '../bridge.js';
 import { SERVICES, linkOf } from '../config.js';
+import { L } from '../i18n.js';
 
 const ORDER = ['smartlife', 'homeassistant', 'hue', 'homekit'];
 const LOOK = {
-  smartlife: { icon: 'plug', tint: '#ff7a3d', blurb: 'Tuya, Smart Life and the many brands built on them' },
-  homeassistant: { icon: 'homeassistant', tint: '#18bcf2', blurb: 'Everything it runs: Zigbee, Matter, Nest, Xiaomi, Sonoff…' },
-  hue: { icon: 'bulb', tint: '#c38bff', blurb: 'A Hue Bridge on this network. No account needed' },
-  homekit: { icon: 'home', tint: '#ffb340', blurb: 'HomeKit and Matter accessories, through your iPhone' },
+  smartlife: { icon: 'plug', tint: '#ff7a3d', blurb: () => L('Tuya, Smart Life and the many brands built on them', 'Tuya, Smart Life e diversas marcas compatíveis') },
+  homeassistant: { icon: 'homeassistant', tint: '#18bcf2', blurb: () => L('Everything it runs: Zigbee, Matter, Nest, Xiaomi, Sonoff…', 'Tudo que ele integra: Zigbee, Matter, Nest, Xiaomi, Sonoff…') },
+  hue: { icon: 'bulb', tint: '#c38bff', blurb: () => L('A Hue Bridge on this network. No account needed', 'Hue Bridge na rede local. Não precisa de conta') },
+  homekit: { icon: 'home', tint: '#ffb340', blurb: () => L('HomeKit and Matter accessories, through your iPhone', 'Acessórios HomeKit e Matter via seu iPhone') },
 };
-const KIND_TITLES = { light: 'Lights and plugs', ac: 'Air conditioners', sensor: 'Temperature sensors' };
+const KIND_TITLES = () => ({
+  light: L('Lights and plugs', 'Luzes e tomadas'),
+  ac: L('Air conditioners', 'Ar-condicionado'),
+  fan: L('Fans', 'Ventiladores'),
+  remote: L('IR/RF remotes', 'Controles IR/RF'),
+  sensor: L('Temperature sensors', 'Sensores de temperatura'),
+});
 
 export function createConnections({ rerender, toast, usedBy, onOpen }) {
   const boot = window.__HOUSE_BOOT__ || {};
@@ -63,8 +70,8 @@ export function createConnections({ rerender, toast, usedBy, onOpen }) {
   function sidebarRow(active, select) {
     const n = offered().filter(connected).length;
     return h(`button.row.tuya-row${active ? '.active' : ''}`, { onclick: select },
-      icon('link', 15), h('span.row-name', 'Connections'),
-      h(`span.pill${n ? '.on' : ''}`, n ? `${n} connected` : 'Demo mode'));
+      icon('link', 15), h('span.row-name', L('Connections', 'Conexões')),
+      h(`span.pill${n ? '.on' : ''}`, n ? L(`${n} connected`, `${n} conectada${n > 1 ? 's' : ''}`) : L('Demo mode', 'Modo demo')));
   }
 
   /* ---------- overview ---------- */
@@ -76,12 +83,12 @@ export function createConnections({ rerender, toast, usedBy, onOpen }) {
   function statusText(id) {
     const info = state.info[id] || {};
     if (id === 'homekit' && info.remote) {
-      return info.connected ? `${info.count} devices from ${info.from || 'your iPhone'}` : 'Set up on your iPhone';
+      return info.connected ? L(`${info.count} devices from ${info.from || 'your iPhone'}`, `${info.count} dispositivos de ${info.from || 'seu iPhone'}`) : L('Set up on your iPhone', 'Configure no iPhone');
     }
-    if (!info.connected) return 'Not connected';
+    if (!info.connected) return L('Not connected', 'Não conectado');
     const count = devicesOf(id).length;
     const name = id === 'homeassistant' ? info.name : id === 'hue' ? info.name : id === 'smartlife' ? info.account : '';
-    return [name, state.devices ? `${count} device${count === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ') || 'Connected';
+    return [name, state.devices ? L(`${count} device${count === 1 ? '' : 's'}`, `${count} dispositivo${count === 1 ? '' : 's'}`) : null].filter(Boolean).join(' · ') || L('Connected', 'Conectado');
   }
 
   function overview() {
@@ -89,11 +96,14 @@ export function createConnections({ rerender, toast, usedBy, onOpen }) {
     return [
       h('div.svc-cards', offered().map((id) => h('button.svc-card', { onclick: () => onOpen(id) },
         tile(id),
-        h('div.svc-text', h('b', SERVICES[id].name), h('span', LOOK[id].blurb)),
+        h('div.svc-text', h('b', SERVICES[id].name), h('span', LOOK[id].blurb())),
         h(`span.svc-status${connected(id) ? '.on' : ''}`, connected(id) ? icon('ok', 13, 2.4) : null, statusText(id)),
         icon('next', 16)))),
-      h('p.note', 'Lamps and ACs stay simulated until you link them: pick one on the plan, then choose its device under “Real device”. One home can mix them all.'),
-      isNative ? null : h('p.note.bad', 'Connecting works inside the House Control app (this is the browser preview).'),
+      h('p.note', L(
+        'Devices stay simulated until you link them: pick one on the plan, then choose its real device or Smart Life Tap-to-Run scene.',
+        'Os dispositivos ficam em modo simulado até serem vinculados: selecione um item na planta e escolha o dispositivo real ou cena Tap-to-Run.',
+      )),
+      isNative ? null : h('p.note.bad', L('Connecting works inside the House Control app (this is the browser preview).', 'A conexão funciona dentro do app House Control (esta é a prévia no navegador).')),
     ];
   }
 
@@ -102,15 +112,16 @@ export function createConnections({ rerender, toast, usedBy, onOpen }) {
   const section = (title, ...nodes) => h('section.block', h('h3', title), nodes);
 
   function deviceList(id) {
-    if (state.loading) return h('p.note.busy', icon('spinner', 13), 'Asking for the devices…');
+    if (state.loading) return h('p.note.busy', icon('spinner', 13), L('Asking for the devices…', 'Buscando dispositivos…'));
     if (state.errors[id]) return h('p.note.bad', state.errors[id]);
     const list = devicesOf(id);
     if (!state.devices) return null;
-    if (!list.length) return h('p.note', 'Connected, but no lamps, air conditioners or temperature sensors were found.');
+    if (!list.length) return h('p.note', L('Connected, but no supported devices were found.', 'Conectado, mas nenhum dispositivo compatível foi encontrado.'));
     const used = usedBy();
-    const groups = ['light', 'ac', 'sensor'].map((kind) => [kind, list.filter((d) => d.kind === kind)]).filter(([, l]) => l.length);
+    const titles = KIND_TITLES();
+    const groups = ['light', 'ac', 'fan', 'remote', 'sensor'].map((kind) => [kind, list.filter((d) => d.kind === kind)]).filter(([, l]) => l.length);
     return h('div.devices-list', groups.map(([kind, items]) => [
-      h('h3', `${KIND_TITLES[kind]} · ${items.length}`),
+      h('h3', `${titles[kind]} · ${items.length}`),
       items.map((d) => h('div.device',
         h(`span.dot${d.online ? '.on' : ''}`, { title: d.online ? 'Online' : 'Offline' }),
         h('div', h('b', d.name), h('span', [d.room, d.detail].filter(Boolean).join(' · ') || d.id)),
@@ -363,13 +374,13 @@ export function createConnections({ rerender, toast, usedBy, onOpen }) {
     });
     const device = find(current);
     const info = device ? [SERVICES[device.service].name, device.detail, device.room].filter(Boolean).join(' · ')
-      : current && state.devices ? 'This device was not found in its platform right now.'
-        : state.loading ? 'Loading your devices…' : '';
+      : current && state.devices ? L('This device was not found in its platform right now.', 'Este dispositivo não foi encontrado na plataforma no momento.')
+        : state.loading ? L('Loading your devices…', 'Carregando dispositivos…') : '';
     const offline = device && !device.online;
-    return section('Real device',
-      h('label.field', h('span', 'Device'), select),
+    return section(L('Real device', 'Dispositivo real'),
+      h('label.field', h('span', L('Device', 'Dispositivo')), select),
       info ? h(`p.note${offline ? '.bad' : ''}`, offline ? `${info} · offline` : info) : null,
-      device?.service === 'homekit' && state.info.homekit?.remote ? h('p.note', 'Switched from your iPhone; simulated on this PC.') : null,
+      device?.service === 'homekit' && state.info.homekit?.remote ? h('p.note', L('Switched from your iPhone; simulated on this PC.', 'Acionado pelo iPhone; simulado neste PC.')) : null,
       Object.keys(state.errors).length ? h('p.note.bad', Object.entries(state.errors).map(([s, e]) => `${SERVICES[s]?.name || s}: ${e}`).join(' · ')) : null);
   }
 
@@ -388,9 +399,9 @@ export function createConnections({ rerender, toast, usedBy, onOpen }) {
       else if (service) item.sensor = { service, id };
       changed();
     });
-    return section('Room temperature',
-      h('label.field', h('span', 'Thermometer'), select),
-      h('p.note', 'A temperature sensor in the same room. Without one, the AC’s own reading is used, or the temperature is estimated.'));
+    return section(L('Room temperature', 'Temperatura do ambiente'),
+      h('label.field', h('span', L('Thermometer', 'Termômetro')), select),
+      h('p.note', L('A temperature sensor in the same room. Without one, the AC’s own reading is used, or the temperature is estimated.', 'Um sensor de temperatura no mesmo cômodo. Sem ele, usa a leitura do próprio AC ou uma estimativa.')));
   }
 
   /** "id → plan item name" for every device the plan links, to mark them in the lists. */
@@ -409,6 +420,6 @@ export function createConnections({ rerender, toast, usedBy, onOpen }) {
     state, load, refreshInfo, sidebarRow, overview, detail, tile, deviceSection, sensorSection, usedMap,
     connected, stopPairing,
     title: (id) => SERVICES[id]?.name,
-    blurb: (id) => LOOK[id]?.blurb,
+    blurb: (id) => LOOK[id]?.blurb?.(),
   };
 }

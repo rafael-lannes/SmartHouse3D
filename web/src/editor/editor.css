@@ -97,10 +97,10 @@ html.mode-editor, html.mode-editor body { user-select: none; }
 .p-label { font-size: 0.3px; font-weight: 650; fill: rgba(255, 255, 255, 0.86); }
 .p-dim { font-size: 0.2px; fill: rgba(255, 255, 255, 0.4); }
 
-.p-furn rect { fill: rgba(255, 255, 255, 0.07); stroke: rgba(255, 255, 255, 0.3); stroke-width: 0.025; cursor: move; }
+.p-furn rect, .p-furn .l-shape { fill: rgba(255, 255, 255, 0.07); stroke: rgba(255, 255, 255, 0.3); stroke-width: 0.025; cursor: move; }
 .p-furn .front { stroke: rgba(255, 255, 255, 0.45); stroke-width: 0.05; stroke-linecap: round; fill: none; pointer-events: none; }
-.p-furn:hover rect { fill: rgba(255, 255, 255, 0.14); }
-.p-furn.sel rect { fill: rgba(90, 150, 255, 0.28); stroke: #6aa6ff; stroke-width: 0.05; }
+.p-furn:hover rect, .p-furn:hover .l-shape { fill: rgba(255, 255, 255, 0.14); }
+.p-furn.sel rect, .p-furn.sel .l-shape { fill: rgba(90, 150, 255, 0.28); stroke: #6aa6ff; stroke-width: 0.05; }
 
 .p-open { stroke-width: 0.2; stroke-linecap: butt; cursor: move; }
 .p-open.door { stroke: #e9a45a; }
@@ -119,6 +119,29 @@ html.mode-editor, html.mode-editor body { user-select: none; }
 .p-light.linked circle:not(.halo), .p-light.linked rect { stroke: #6ee7a0; stroke-width: 0.06; }
 .p-light.sel circle:not(.halo), .p-light.sel rect { stroke: #fff; stroke-width: 0.08; }
 .p-light.sel .halo { fill: rgba(255, 255, 255, 0.2); }
+
+.p-fan { cursor: move; }
+.p-fan circle { fill: #4fd8d8; stroke: #0a0e1a; stroke-width: 0.04; }
+.p-fan .halo { fill: rgba(79, 216, 216, 0.14); stroke: none; }
+.p-fan .blades { stroke: #4fd8d8; stroke-width: 0.09; stroke-linecap: round; }
+.p-fan.linked circle:not(.halo) { stroke: #6ee7a0; stroke-width: 0.06; }
+.p-fan.sel circle:not(.halo) { stroke: #fff; stroke-width: 0.08; }
+
+.p-remote { cursor: move; }
+.p-remote circle { fill: #6ea8ff; stroke: #0a0e1a; stroke-width: 0.04; }
+.p-remote .halo { fill: rgba(110, 168, 255, 0.16); stroke: none; }
+.p-remote.linked circle:not(.halo) { stroke: #6ee7a0; stroke-width: 0.06; }
+.p-remote.sel circle:not(.halo) { stroke: #fff; stroke-width: 0.08; }
+
+.scene-bar { display: flex; align-items: center; justify-content: space-between; margin: 6px 0 8px; font-size: 11px; color: var(--muted); }
+.action-row { display: flex; align-items: center; gap: 6px; }
+.action-row select { flex: 1; min-width: 0; }
+.btn.mini-test { flex: none; width: 32px; height: 32px; padding: 0; border-radius: 9px; color: #7fb2ff; }
+.btn.mini-test:hover { background: rgba(79, 151, 255, 0.25); color: #fff; }
+.remote-btn-card { padding: 10px; margin-bottom: 8px; border-radius: 12px; background: var(--glass); border: 1px solid var(--line); }
+.danger-link { color: #ff8f85 !important; margin-top: 2px; }
+.pic-preview { margin-bottom: 8px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.35); max-height: 150px; display: grid; place-items: center; }
+.pic-preview img { max-width: 100%; max-height: 150px; display: block; object-fit: contain; }
 
 .p-handle { fill: #6aa6ff; stroke: #fff; stroke-width: 0.05; cursor: nwse-resize; }
 

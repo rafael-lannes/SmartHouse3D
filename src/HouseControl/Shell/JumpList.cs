@@ -9,7 +9,7 @@ namespace HouseControl.Shell;
 /// </summary>
 internal static class JumpList
 {
-    public const string AppId = "0xProbability.HouseControl";
+    public const string AppId = "RafaelLannes.SmartHouse3D";
 
     public sealed record Entry(string Title, string Arguments, string? Description = null, int IconIndex = 0);
 

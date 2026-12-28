@@ -11,8 +11,9 @@ import { icon } from '../ui/icons.js';
 import { lightColor } from '../three/lights.js';
 import { MODE_COLORS } from '../three/ac.js';
 import { post, incoming, isNative } from '../bridge.js';
+import { L } from '../i18n.js';
 
-const MODE_LABEL = { cool: 'Cool', heat: 'Heat', dry: 'Dry', fan: 'Fan', auto: 'Auto' };
+const MODE_LABEL = () => ({ cool: L('Cool', 'Frio'), heat: L('Heat', 'Quente'), dry: L('Dry', 'Secar'), fan: L('Fan', 'Ventilar'), auto: L('Auto', 'Auto') });
 const NAVY = new THREE.Color('#17274f');
 const tmp = new THREE.Color();
 const css = (c) => `#${c.getHexString()}`;
@@ -104,7 +105,70 @@ export async function bootIsland(root, { desk = false } = {}) {
       el.style.setProperty('--c', MODE_COLORS[s.mode]);
       if (shownMode !== s.mode) { bubble.replaceChildren(icon(s.mode, 15)); shownMode = s.mode; }
       value.textContent = `${s.target}°`;
-      sub.textContent = `${!s.on ? 'Off' : s.idle ? 'Idle' : MODE_LABEL[s.mode]} · ${s.roomTemp.toFixed(0)}° inside`;
+      const modes = MODE_LABEL();
+      sub.textContent = `${!s.on ? L('Off', 'Desligado') : s.idle ? L('Idle', 'Espera') : modes[s.mode]} · ${s.roomTemp.toFixed(0)}° ${L('inside', 'amb.')}`;
+    });
+  }
+
+  for (const cfg of config.fans || []) {
+    const sub = h('div.chip-sub');
+    const value = cfg.levels > 1 ? h('span.chip-value') : null;
+    const step = (d) => (e) => { e.stopPropagation(); store.setFan(cfg.id, { on: true, speed: state.fans[cfg.id].speed + d }); };
+    const hasSmartLights = (cfg.lightIds?.length || 0) > 0;
+    const showLight = hasSmartLights || cfg.hasLight;
+    const toggleFanLight = (e) => {
+      e.stopPropagation();
+      if (hasSmartLights) {
+        const anyOn = cfg.lightIds.some((lid) => state.lights[lid]?.on);
+        for (const lid of cfg.lightIds) store.setLight(lid, { on: !anyOn });
+      } else {
+        store.setFan(cfg.id, { lightOn: !state.fans[cfg.id].lightOn });
+      }
+    };
+    const lightBtn = showLight
+      ? h('button.chip-step', { 'aria-label': `${cfg.name} light`, onclick: toggleFanLight }, icon('bulb', 13, 2.2))
+      : null;
+    const el = h('div.chip.ac',
+      h('span.chip-bubble', icon('fan', 15)),
+      h('div.chip-text', h('div.chip-name', cfg.name), sub),
+      cfg.levels > 1 ? h('button.chip-step', { 'aria-label': 'Slower', onclick: step(-1) }, icon('minus', 13, 2.4)) : null,
+      value,
+      cfg.levels > 1 ? h('button.chip-step', { 'aria-label': 'Faster', onclick: step(1) }, icon('plus', 13, 2.4)) : null,
+      lightBtn,
+      h('button.chip-power', { 'aria-label': `${cfg.name} power`, onclick: () => store.setFan(cfg.id, { on: !state.fans[cfg.id].on }) }, icon('power', 13, 2.4)));
+    list.append(el);
+    rows.push(() => {
+      const s = state.fans[cfg.id];
+      const smartOn = hasSmartLights ? cfg.lightIds.filter((lid) => state.lights[lid]?.on).length : 0;
+      const lightActive = hasSmartLights ? smartOn > 0 : s.lightOn;
+      el.classList.toggle('on', s.on);
+      el.style.setProperty('--c', '#4fd8d8');
+      if (value) value.textContent = `${s.speed}/${cfg.levels}`;
+      if (lightBtn) lightBtn.style.color = lightActive ? '#ffd480' : '';
+      const speedText = !s.on ? L('Off', 'Desligado') : (cfg.levels > 1 ? `${L('Speed', 'Vel')} ${s.speed}/${cfg.levels}` : L('On', 'Ligado'));
+      const lightText = hasSmartLights && smartOn > 0 ? ` · ${smartOn}/${cfg.lightIds.length} ${L('light', 'luz')}` : (s.lightOn ? L(' · Light', ' · Luz') : '');
+      sub.textContent = `${speedText}${lightText} · ${roomName.get(cfg.room)}`;
+    });
+  }
+
+  for (const cfg of config.remotes || []) {
+    const sub = h('div.chip-sub');
+    const value = cfg.track.enabled ? h('span.chip-value') : null;
+    const step = (d) => (e) => { e.stopPropagation(); store.setRemote(cfg.id, { level: state.remotes[cfg.id].level + d * cfg.track.step }); };
+    const el = h('div.chip.ac',
+      h('span.chip-bubble', icon(cfg.icon || 'remote', 15)),
+      h('div.chip-text', h('div.chip-name', cfg.name), sub),
+      cfg.track.enabled ? h('button.chip-step', { 'aria-label': 'Down', onclick: step(-1) }, icon('minus', 13, 2.4)) : null,
+      value,
+      cfg.track.enabled ? h('button.chip-step', { 'aria-label': 'Up', onclick: step(1) }, icon('plus', 13, 2.4)) : null,
+      cfg.hasPower ? h('button.chip-power', { 'aria-label': `${cfg.name} power`, onclick: () => store.setRemote(cfg.id, { on: !state.remotes[cfg.id].on }) }, icon('power', 13, 2.4)) : null);
+    list.append(el);
+    rows.push(() => {
+      const s = state.remotes[cfg.id];
+      el.classList.toggle('on', cfg.hasPower ? s.on : false);
+      el.style.setProperty('--c', '#6ea8ff');
+      if (value) value.textContent = `${s.level}${cfg.track.unit}`;
+      sub.textContent = `${cfg.hasPower ? (s.on ? L('On', 'Ligado') : L('Off', 'Desligado')) : 'IR/RF'} · ${roomName.get(cfg.room)}`;
     });
   }
 
@@ -153,15 +217,18 @@ export async function bootIsland(root, { desk = false } = {}) {
   }
 
   function lightLabel(cfg, s) {
-    if (!s.on) return 'Off';
-    return cfg.capabilities.includes('brightness') ? `${Math.round(s.brightness * 100)}%` : 'On';
+    if (!s.on) return L('Off', 'Desligada');
+    return cfg.capabilities.includes('brightness') ? `${Math.round(s.brightness * 100)}%` : L('On', 'Ligada');
   }
 
   function toggleEverything() {
-    const anyOn = Object.values(state.lights).some((l) => l.on) || Object.values(state.acs).some((a) => a.on);
+    const anyOn = Object.values(state.lights).some((l) => l.on)
+      || Object.values(state.acs).some((a) => a.on)
+      || Object.values(state.fans).some((f) => f.on || f.lightOn);
     if (anyOn) {
       store.setAllLights(false);
       for (const id of Object.keys(state.acs)) store.setAC(id, { on: false });
+      for (const id of Object.keys(state.fans)) store.setFan(id, { on: false, lightOn: false });
     } else {
       store.setAllLights(true);
     }
@@ -179,6 +246,8 @@ export async function bootIsland(root, { desk = false } = {}) {
         if (!target) return;
         if (target.kind === 'light') store.toggleLight(target.id);
         else if (target.kind === 'ac') store.setAC(target.id, { on: !state.acs[target.id].on });
+        else if (target.kind === 'fan') store.setFan(target.id, { on: !state.fans[target.id].on });
+        else if (target.kind === 'remote' && store.remoteCfg.get(target.id)?.hasPower) store.setRemote(target.id, { on: !state.remotes[target.id].on });
         else if (target.kind === 'room') {
           focused = focused === target.id ? null : target.id;
           world.focus(focused ? { kind: 'room', id: focused } : null);
@@ -217,22 +286,26 @@ export async function bootIsland(root, { desk = false } = {}) {
     const lights = Object.values(state.lights);
     const onCount = lights.filter((l) => l.on).length;
     const acOn = config.acs.map((a) => state.acs[a.id]).find((a) => a.on);
+    const fanOn = (config.fans || []).map((f) => state.fans[f.id]).some((f) => f.on);
     const m = css(mood());
     isle.style.setProperty('--mood', m);
-    isle.classList.toggle('quiet', onCount === 0 && !acOn);
+    isle.classList.toggle('quiet', onCount === 0 && !acOn && !fanOn);
 
     if (isle.dataset.state === 'peek' && peek) {
       earLeft.replaceChildren(...peek.left);
       earRight.replaceChildren(h('span.ear-text.strong', peek.right));
     } else {
-      earLeft.replaceChildren(...(onCount ? plainEar('home', String(onCount), '#ffb46b') : acOn ? plainEar('home', null, '#8fa3c7') : []));
-      earRight.replaceChildren(...(acOn ? plainEar(acOn.mode, `${acOn.target}°`, MODE_COLORS[acOn.mode]) : []));
+      earLeft.replaceChildren(...(onCount ? plainEar('home', String(onCount), '#ffb46b') : acOn || fanOn ? plainEar('home', null, '#8fa3c7') : []));
+      earRight.replaceChildren(...(acOn ? plainEar(acOn.mode, `${acOn.target}°`, MODE_COLORS[acOn.mode]) : fanOn ? plainEar('fan', null, '#4fd8d8') : []));
     }
 
     status.replaceChildren(
-      h('i.dot', { style: onCount || acOn ? {} : { background: 'rgba(255,255,255,.25)', boxShadow: 'none' } }),
-      h('b', onCount ? `${onCount} of ${lights.length}` : 'No'), ' lights on', acOn ? ` · ${acOn.target}°` : '');
-    power.classList.toggle('on', onCount > 0 || Boolean(acOn));
+      h('i.dot', { style: onCount || acOn || fanOn ? {} : { background: 'rgba(255,255,255,.25)', boxShadow: 'none' } }),
+      h('b', onCount ? L(`${onCount} of ${lights.length}`, `${onCount} de ${lights.length}`) : L('No', 'Sem')),
+      L(' lights on', ' luzes acesas'),
+      acOn ? ` · ${acOn.target}°` : '',
+      fanOn ? L(' · Fan', ' · Vent.') : '');
+    power.classList.toggle('on', onCount > 0 || Boolean(acOn) || fanOn);
     for (const [id, b] of sceneButtons) b.classList.toggle('active', state.scene === id);
     for (const row of rows) row();
   }

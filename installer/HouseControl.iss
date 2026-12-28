@@ -18,19 +18,19 @@
   #define OutputDir "..\dist"
 #endif
 
-#define MyAppName "House Control"
-#define MyAppExe "HouseControl.exe"
-#define MyAppId "0xProbability.HouseControl"
+#define MyAppName "SmartHouse3D"
+#define MyAppExe "SmartHouse3D.exe"
+#define MyAppId "RafaelLannes.SmartHouse3D"
 
 [Setup]
 AppId={{6B3F1E0A-7C2D-4E59-9A41-5D2C8B7F0E31}
 AppName={#MyAppName}
 AppVersion={#MyVersion}
 AppVerName={#MyAppName} {#MyVersion}
-AppPublisher=0xProbability
-AppPublisherURL=https://github.com/0xProbabillity/house-control-windows
-AppSupportURL=https://github.com/0xProbabillity/house-control-windows/issues
-AppUpdatesURL=https://github.com/0xProbabillity/house-control-windows/releases
+AppPublisher=Rafael Lannes
+AppPublisherURL=https://github.com/rafael-lannes/SmartHouse3D
+AppSupportURL=https://github.com/rafael-lannes/SmartHouse3D/issues
+AppUpdatesURL=https://github.com/rafael-lannes/SmartHouse3D/releases
 DefaultDirName={localappdata}\Programs\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
@@ -38,7 +38,7 @@ DisableDirPage=auto
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir={#OutputDir}
-OutputBaseFilename=HouseControl-{#MyVersion}-setup-{#MyArch}
+OutputBaseFilename=SmartHouse3D-{#MyVersion}-setup-{#MyArch}
 SetupIconFile=..\src\HouseControl\Assets\HouseControl.ico
 UninstallDisplayIcon={app}\{#MyAppExe}
 UninstallDisplayName={#MyAppName}

@@ -3,13 +3,14 @@
 // real devices. On a phone the same pieces are laid out for a finger: the plan fills the
 // screen, the inspector is a sheet from the bottom, pinch zooms and drag pans.
 import './editor.css';
-import { normalize, loadRawConfig, LIGHT_KINDS, FLOOR_KINDS, isLinked } from '../config.js';
+import { normalize, loadRawConfig, LIGHT_KINDS, AC_KINDS, REMOTE_ICONS, FLOOR_KINDS, isLinked } from '../config.js';
 import { createWorld } from '../three/world.js';
-import { FURNITURE_TYPES, footprint } from '../three/furniture.js';
+import { FURNITURE_TYPES, FURNITURE_LABELS, footprint } from '../three/furniture.js';
 import { h, clamp } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { isNative, isPhone, call, post, haptic, incoming } from '../bridge.js';
 import { createConnections } from './connections.js';
+import { L } from '../i18n.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const sv = (tag, attrs = {}, ...kids) => {
@@ -19,8 +20,18 @@ const sv = (tag, attrs = {}, ...kids) => {
   return el;
 };
 
-const KEYS = { room: 'rooms', light: 'lights', ac: 'acs', furniture: 'furniture', opening: 'openings', scene: 'scenes' };
-const TITLES = { room: 'Rooms', light: 'Lights', ac: 'Air conditioners', furniture: 'Furniture', opening: 'Doors & windows', scene: 'Scenes' };
+const KEYS = { room: 'rooms', light: 'lights', ac: 'acs', fan: 'fans', remote: 'remotes', furniture: 'furniture', opening: 'openings', scene: 'scenes' };
+const TITLES = () => ({
+  room: L('Rooms', 'Cômodos'),
+  light: L('Lights', 'Luzes'),
+  ac: L('Air conditioners', 'Ar-condicionado'),
+  fan: L('Ceiling fans', 'Ventiladores'),
+  remote: L('IR/RF remotes', 'Controles IR/RF'),
+  furniture: L('Furniture', 'Móveis'),
+  opening: L('Doors & windows', 'Portas e janelas'),
+  scene: L('Scenes', 'Cenas'),
+});
+const BTN_ICONS = ['radio', 'power', 'plus', 'minus', 'up', 'arrowDown', 'volume', 'mute', 'tv', 'fan', 'ac', 'bulb', 'clock', 'rotate', 'wind', 'sliders', 'zap', 'sparkles'];
 const FLOOR_FILL = { oak: '#4a3d2e', walnut: '#3c2f28', tile: '#39424b', stone: '#30353c' };
 const WALLS = ['north', 'east', 'south', 'west'];
 const SCENE_ICONS = ['sun', 'sofa', 'film', 'moon', 'door', 'table', 'bed', 'tv', 'sparkles'];
@@ -52,13 +63,13 @@ export async function bootEditor(root) {
   const tuya = {
     info: window.__HOUSE_BOOT__?.tuya || { configured: false, accessId: '', region: 'eu' },
     account: window.__HOUSE_BOOT__?.smartLife || { connected: false, userCode: '', account: '' },
-    devices: null, busy: false, error: null, qr: null,
+    devices: null, scenes: null, scenesBusy: false, busy: false, error: null, qr: null,
     get linked() { return this.account.connected || this.info.configured; },
   };
   const links = createConnections({
     rerender: () => {
       renderSidebar();
-      if (['connections', 'service', 'light', 'ac'].includes(sel.kind)) renderInspector();
+      if (['connections', 'service', 'light', 'ac', 'fan', 'remote'].includes(sel.kind)) renderInspector();
     },
     toast,
     usedBy: () => links.usedMap(doc),
@@ -67,16 +78,16 @@ export async function bootEditor(root) {
       : select(service ? { kind: 'service', service } : { kind: 'connections' })),
   });
   // Smart Life signed in or out on its own screen: the overview and the pickers follow.
-  const smartLifeChanged = () => links.refreshInfo().then(() => links.load({ quiet: true }));
+  const smartLifeChanged = () => links.refreshInfo().then(() => { links.load({ quiet: true }); fetchScenes(); });
 
   /* ---------- layout ---------- */
 
-  const nameInput = h('input.title-input', { value: doc.name || 'Home', spellcheck: 'false', 'aria-label': 'Home name' });
+  const nameInput = h('input.title-input', { value: doc.name || 'Home', spellcheck: 'false', 'aria-label': L('Home name', 'Nome da casa') });
   nameInput.addEventListener('input', () => { snapshot('name'); doc.name = nameInput.value; touch({ inspector: sel.kind === 'home' }); });
   const status = h('div.status');
-  const saveBtn = h('button.btn.primary', { onclick: save }, icon('check', 15, 2.4), 'Save & apply');
-  const hint = h('div.hint', isPhone ? 'Tap to select · drag what is selected · pinch to zoom'
-    : 'Drag rooms, lamps and furniture · drag a room’s corner to resize · everything snaps to 5 cm');
+  const saveBtn = h('button.btn.primary', { onclick: save }, icon('check', 15, 2.4), L('Save & apply', 'Salvar e aplicar'));
+  const hint = h('div.hint', isPhone ? L('Tap to select · drag what is selected · pinch to zoom', 'Toque para selecionar · arraste · pinça para zoom')
+    : L('Drag rooms, lamps and furniture · drag blue corner dot to resize · snaps to 5 cm', 'Arraste cômodos, luzes e móveis · arraste a bolinha azul para redimensionar · snap de 5 cm'));
   const toastEl = h('div.toast');
 
   const sidebar = h('aside.side');
@@ -90,10 +101,10 @@ export async function bootEditor(root) {
     h('header.bar',
       h('div.bar-title', icon('home', 17), nameInput),
       h('div.bar-actions',
-        h('button.btn', { title: 'Undo (Ctrl+Z)', onclick: () => stepHistory(undo, redo) }, 'Undo'),
-        h('button.btn', { title: 'Redo (Ctrl+Y)', onclick: () => stepHistory(redo, undo) }, 'Redo'),
-        h('button.btn', { onclick: importPlan }, 'Import…'),
-        h('button.btn', { onclick: exportPlan }, 'Export…'),
+        h('button.btn', { title: L('Undo (Ctrl+Z)', 'Desfazer (Ctrl+Z)'), onclick: () => stepHistory(undo, redo) }, L('Undo', 'Desfazer')),
+        h('button.btn', { title: L('Redo (Ctrl+Y)', 'Refazer (Ctrl+Y)'), onclick: () => stepHistory(redo, undo) }, L('Redo', 'Refazer')),
+        h('button.btn', { onclick: importPlan }, L('Import…', 'Importar…')),
+        h('button.btn', { onclick: exportPlan }, L('Export…', 'Exportar…')),
         saveBtn)),
     sidebar,
     h('main.canvas', plan, hint),
@@ -149,14 +160,32 @@ export async function bootEditor(root) {
 
   /* ---------- validation + preview ---------- */
 
+  function hasConfiguredActions(item) {
+    const check = (a) => Boolean(a && a.type && a.type !== 'simulated');
+    if (item.irButtons && Object.values(item.irButtons).some(check)) return true;
+    if (item.actions) {
+      for (const [k, v] of Object.entries(item.actions)) {
+        if (k === 'speeds' && v && Object.values(v).some(check)) return true;
+        if (check(v)) return true;
+      }
+    }
+    if (item.powerActions && Object.values(item.powerActions).some(check)) return true;
+    if (check(item.track?.upAction) || check(item.track?.downAction)) return true;
+    if (Array.isArray(item.buttons) && item.buttons.some((b) => check(b.action))) return true;
+    return false;
+  }
+
   let valid = null;
   function validate() {
     try {
       valid = normalize(structuredClone(doc));
-      const linked = [...doc.lights, ...doc.acs].filter(isLinked).length;
+      const linked = [...doc.lights, ...doc.acs, ...doc.fans, ...doc.remotes].filter((d) => isLinked(d) || hasConfiguredActions(d)).length;
       status.className = 'status';
-      status.replaceChildren(h('span.ok', '●'), ` ${doc.rooms.length} rooms · ${doc.lights.length} lights · ${doc.acs.length} ACs · `,
-        `${linked} linked to real devices`, dirty ? h('span.dirty', ' · unsaved changes') : '');
+      status.replaceChildren(h('span.ok', '●'),
+        L(
+          ` ${doc.rooms.length} rooms · ${doc.lights.length} lights · ${doc.acs.length} ACs · ${doc.fans.length} fans · ${doc.remotes.length} remotes · ${linked} linked`,
+          ` ${doc.rooms.length} cômodos · ${doc.lights.length} luzes · ${doc.acs.length} AC · ${doc.fans.length} vent. · ${doc.remotes.length} controles · ${linked} vinculados`,
+        ), dirty ? h('span.dirty', L(' · unsaved changes', ' · alterações não salvas')) : '');
     } catch (e) {
       valid = null;
       status.className = 'status bad';
@@ -167,9 +196,11 @@ export async function bootEditor(root) {
   }
 
   function previewStore(cfg) {
-    const state = { lights: {}, acs: {} };
+    const state = { lights: {}, acs: {}, fans: {}, remotes: {} };
     for (const l of cfg.lights) state.lights[l.id] = { on: previewLights, brightness: 0.85, temp: 3200, color: l.color || null };
     for (const a of cfg.acs) state.acs[a.id] = { on: previewLights, mode: 'cool', fan: 'auto', swing: 'swing', sleep: false, target: 23 };
+    for (const f of cfg.fans || []) state.fans[f.id] = { on: previewLights, speed: Math.ceil(f.levels / 2), lightOn: previewLights && f.hasLight, reverse: false };
+    for (const r of cfg.remotes || []) state.remotes[r.id] = { on: previewLights, level: r.track?.default ?? 0, lastPressed: 0 };
     return { state, on: () => () => {} };
   }
 
@@ -180,7 +211,7 @@ export async function bootEditor(root) {
   }
 
   function buildPreview() {
-    previewToggle.replaceChildren(icon(previewLights ? 'bright' : 'moon', 14), previewLights ? 'Lights on' : 'Lights off');
+    previewToggle.replaceChildren(icon(previewLights ? 'bright' : 'moon', 14), previewLights ? L('Lights on', 'Luzes acesas') : L('Lights off', 'Luzes apagadas'));
     if (!valid) return;
     if (isPhone && !phone.show3D) { world?.dispose(); world = null; previewHost.replaceChildren(); return; }
     world?.dispose();
@@ -210,8 +241,10 @@ export async function bootEditor(root) {
   function rowLabel(kind, item) {
     if (kind === 'room') return [item.name || item.id, `${fix(item.rect[2])} × ${fix(item.rect[3])} m`];
     if (kind === 'light') return [item.name || item.id, `${roomName(item.room)} · ${item.type}`];
-    if (kind === 'ac') return [item.name || item.id, `${roomName(item.room)} · ${item.wall} wall`];
-    if (kind === 'furniture') return [item.type, roomName(roomAt(item.pos)?.id) || '—'];
+    if (kind === 'ac') return [item.name || item.id, `${roomName(item.room)} · ${item.style === 'window' ? 'window' : item.wall + ' wall'}`];
+    if (kind === 'fan') return [item.name || item.id, `${roomName(item.room)} · ${item.levels || 3} vel`];
+    if (kind === 'remote') return [item.name || item.id, `${roomName(item.room)} · ${(item.buttons || []).length} btn`];
+    if (kind === 'furniture') return [FURNITURE_LABELS[item.type] || item.type, roomName(roomAt(item.pos)?.id) || '—'];
     if (kind === 'opening') return [item.type || 'door', `${fix(Math.hypot(item.to[0] - item.from[0], item.to[1] - item.from[1]))} m`];
     return [item.name || item.id, `${Object.keys(item.lights || {}).length} rules`];
   }
@@ -220,22 +253,23 @@ export async function bootEditor(root) {
   const roomAt = ([x, z]) => doc.rooms.find((r) => x >= r.rect[0] && x <= r.rect[0] + r.rect[2] && z >= r.rect[1] && z <= r.rect[1] + r.rect[3]);
 
   function renderSidebar() {
+    const titles = TITLES();
     const nodes = [h(`button.row.home-row${sel.kind === 'home' ? '.active' : ''}`, { onclick: () => select({ kind: 'home' }) },
-      icon('home', 15), h('span.row-name', 'Home settings')),
+      icon('home', 15), h('span.row-name', L('Home settings', 'Configurações da casa'))),
     links.sidebarRow(sel.kind === 'connections' || sel.kind === 'service', () => select({ kind: 'connections' }))];
     for (const kind of Object.keys(KEYS)) {
       const items = doc[KEYS[kind]];
       nodes.push(h('div.group',
-        h('span', `${TITLES[kind]}`), h('span.n', items.length),
-        h('button.add', { title: `Add to ${TITLES[kind].toLowerCase()}`, 'aria-label': `Add ${kind}`, onclick: () => add(kind) }, icon('plus', 14, 2.4))));
+        h('span', `${titles[kind]}`), h('span.n', items.length),
+        h('button.add', { title: L(`Add to ${titles[kind].toLowerCase()}`, `Adicionar em ${titles[kind].toLowerCase()}`), 'aria-label': `Add ${kind}`, onclick: () => add(kind) }, icon('plus', 14, 2.4))));
       items.forEach((item, index) => {
         const [name, sub] = rowLabel(kind, item);
         const active = sel.kind === kind && sel.index === index;
         nodes.push(h(`div.row${active ? '.active' : ''}`, { role: 'button', tabindex: 0, onclick: () => select({ kind, index }) },
           h('span.row-name', name),
-          isLinked(item) ? h('span.linked', { title: 'Linked to a real device' }, icon('link', 12, 2.2)) : null,
+          (isLinked(item) || hasConfiguredActions(item)) ? h('span.linked', { title: L('Linked to a real device or Smart Life scene', 'Vinculado a dispositivo real ou cena Smart Life') }, icon('link', 12, 2.2)) : null,
           h('span.row-sub', sub),
-          h('button.del', { title: 'Remove', 'aria-label': `Remove ${name}`, onclick: (e) => { e.stopPropagation(); remove(kind, index); } }, icon('close', 13, 2.4))));
+          h('button.del', { title: L('Remove', 'Remover'), 'aria-label': `Remove ${name}`, onclick: (e) => { e.stopPropagation(); remove(kind, index); } }, icon('close', 13, 2.4))));
       });
     }
     const top = sidebar.scrollTop;
@@ -244,7 +278,7 @@ export async function bootEditor(root) {
   }
 
   function uniqueId(base) {
-    const ids = new Set([...doc.rooms, ...doc.lights, ...doc.acs, ...doc.scenes].map((x) => x.id));
+    const ids = new Set([...doc.rooms, ...doc.lights, ...doc.acs, ...doc.fans, ...doc.remotes, ...doc.scenes].map((x) => x.id));
     if (!ids.has(base)) return base;
     for (let i = 2; ; i++) if (!ids.has(`${base}${i}`)) return `${base}${i}`;
   }
@@ -263,7 +297,18 @@ export async function bootEditor(root) {
       list.push({ id: uniqueId(`${room.id}.light`), name: 'New light', room: room.id, type: 'ceiling', pos: freeSpot(room, center), capabilities: [] });
     } else if (kind === 'ac') {
       if (!room) return toast('Add a room first', true);
-      list.push({ id: uniqueId(`${room.id}.ac`), name: `${room.name} AC`, room: room.id, wall: 'north', pos: [center[0], room.rect[1]], y: 2.2 });
+      list.push({ id: uniqueId(`${room.id}.ac`), name: `${room.name} AC`, room: room.id, style: 'split', wall: 'north', pos: [center[0], room.rect[1]], y: 2.2 });
+    } else if (kind === 'fan') {
+      if (!room) return toast('Add a room first', true);
+      list.push({ id: uniqueId(`${room.id}.fan`), name: `Ventilador ${room.name}`, room: room.id, pos: freeSpot(room, center), levels: 3, hasLight: true, hasReverse: true, actions: {} });
+    } else if (kind === 'remote') {
+      if (!room) return toast('Add a room first', true);
+      list.push({
+        id: uniqueId(`${room.id}.remote`), name: `Controle ${room.name}`, room: room.id, pos: freeSpot(room, center), y: 0.85, icon: 'remote',
+        hasPower: true, powerActions: {},
+        track: { enabled: true, label: 'Nível', unit: '', min: 0, max: 10, step: 1, default: 5 },
+        buttons: [{ id: 'btn-1', label: 'Modo', icon: 'sliders', action: null }],
+      });
     } else if (kind === 'furniture') {
       list.push({ type: 'sofa', pos: center, rot: 0 });
     } else if (kind === 'opening') {
@@ -294,10 +339,17 @@ export async function bootEditor(root) {
   function remove(kind, index) {
     snapshot();
     const [gone] = doc[KEYS[kind]].splice(index, 1);
+    if (kind === 'light') {
+      for (const f of doc.fans) {
+        if (Array.isArray(f.lightIds)) f.lightIds = f.lightIds.filter((id) => id !== gone.id);
+      }
+    }
     if (kind === 'room') {
       // Devices cannot outlive their room.
       doc.lights = doc.lights.filter((l) => l.room !== gone.id);
       doc.acs = doc.acs.filter((a) => a.room !== gone.id);
+      doc.fans = doc.fans.filter((f) => f.room !== gone.id);
+      doc.remotes = doc.remotes.filter((r) => r.room !== gone.id);
     }
     if (kind === 'light' || kind === 'ac' || kind === 'room') {
       const ids = new Set([...doc.lights, ...doc.acs].map((d) => d.id));
@@ -348,13 +400,28 @@ export async function bootEditor(root) {
     doc.furniture.forEach((f, i) => {
       if (!Array.isArray(f.pos)) return;
       const [w, d] = footprint(f);
-      kids.push(sv('g', {
-        class: `p-furn${isSel('furniture', i) ? ' sel' : ''}`, 'data-kind': 'furniture', 'data-index': i,
+      const selected = isSel('furniture', i);
+      const shape = f.type === 'cornerWardrobe'
+        ? (() => {
+            const arm = Math.min(0.56, Math.min(w, d) * 0.52);
+            const path = f.flip
+              ? `M${-w / 2} ${-d / 2}H${w / 2}V${d / 2}H${w / 2 - arm}V${-d / 2 + arm}H${-w / 2}Z`
+              : `M${-w / 2} ${-d / 2}H${w / 2}V${-d / 2 + arm}H${-w / 2 + arm}V${d / 2}H${-w / 2}Z`;
+            return sv('path', { d: path, class: 'l-shape' });
+          })()
+        : sv('rect', { x: -w / 2, y: -d / 2, width: w, height: d, rx: 0.06 });
+      const furnG = sv('g', {
+        class: `p-furn${selected ? ' sel' : ''}`, 'data-kind': 'furniture', 'data-index': i,
         transform: `translate(${f.pos[0]} ${f.pos[1]}) rotate(${-(f.rot || 0)})`,
       },
-        sv('rect', { x: -w / 2, y: -d / 2, width: w, height: d, rx: 0.06 }),
+        shape,
         // a tick marks the front of the piece
-        sv('path', { d: `M${-w / 4} ${d / 2}H${w / 4}`, class: 'front' })));
+        sv('path', { d: `M${-w / 4} ${d / 2}H${w / 4}`, class: 'front' }));
+      if (selected) {
+        if (big) furnG.append(sv('circle', { cx: w / 2, cy: d / 2, r: 0.45, class: 'hit', 'data-kind': 'resize-furn', 'data-index': i }));
+        furnG.append(sv('circle', { cx: w / 2, cy: d / 2, r: big ? 0.2 : 0.13, class: 'p-handle', 'data-kind': 'resize-furn', 'data-index': i }));
+      }
+      kids.push(furnG);
     });
 
     doc.openings.forEach((o, i) => {
@@ -367,12 +434,36 @@ export async function bootEditor(root) {
 
     doc.acs.forEach((a, i) => {
       const rot = { north: 0, east: 90, south: 180, west: 270 }[a.wall] || 0;
+      const isWin = a.style === 'window';
       kids.push(sv('g', {
-        class: `p-ac${isSel('ac', i) ? ' sel' : ''}`, 'data-kind': 'ac', 'data-index': i,
+        class: `p-ac${isWin ? ' window' : ''}${isSel('ac', i) ? ' sel' : ''}`, 'data-kind': 'ac', 'data-index': i,
         transform: `translate(${a.pos[0]} ${a.pos[1]}) rotate(${rot})`,
       }, big ? sv('rect', { x: -0.62, y: -0.12, width: 1.24, height: 0.74, class: 'hit' }) : null,
-        sv('rect', { x: -0.47, y: 0.08, width: 0.94, height: 0.24, rx: 0.07 }),
-        sv('path', { d: 'M-0.3 0.42v0.22M0 0.42v0.3M0.3 0.42v0.22', class: 'flow' })));
+        sv('rect', isWin ? { x: -0.35, y: -0.14, width: 0.7, height: 0.36, rx: 0.05 } : { x: -0.47, y: 0.08, width: 0.94, height: 0.24, rx: 0.07 }),
+        sv('path', { d: 'M-0.25 0.36v0.22M0 0.36v0.28M0.25 0.36v0.22', class: 'flow' })));
+    });
+
+    doc.fans.forEach((f, i) => {
+      const g = sv('g', {
+        class: `p-fan${isSel('fan', i) ? ' sel' : ''}${hasConfiguredActions(f) ? ' linked' : ''}`, 'data-kind': 'fan', 'data-index': i,
+        transform: `translate(${f.pos[0]} ${f.pos[1]})`,
+      },
+        big ? sv('circle', { r: 0.62, class: 'hit' }) : null,
+        sv('circle', { r: 0.45, class: 'halo' }),
+        sv('path', { d: 'M-0.38 0H0.38M0 -0.38V0.38', class: 'blades' }),
+        sv('circle', { r: 0.13 }));
+      kids.push(g);
+    });
+
+    doc.remotes.forEach((r, i) => {
+      const g = sv('g', {
+        class: `p-remote${isSel('remote', i) ? ' sel' : ''}${hasConfiguredActions(r) ? ' linked' : ''}`, 'data-kind': 'remote', 'data-index': i,
+        transform: `translate(${r.pos[0]} ${r.pos[1]})`,
+      },
+        big ? sv('circle', { r: 0.55, class: 'hit' }) : null,
+        sv('circle', { r: 0.28, class: 'halo' }),
+        sv('circle', { r: 0.15 }));
+      kids.push(g);
     });
 
     doc.lights.forEach((l, i) => {
@@ -440,6 +531,11 @@ export async function bootEditor(root) {
       drag = { kind, index, start, rect: [...doc.rooms[index].rect] };
       return;
     }
+    if (kind === 'resize-furn') {
+      const f = doc.furniture[index];
+      drag = { kind, index, start, pos: [...f.pos], rot: f.rot || 0, moved: false };
+      return;
+    }
     if (!isSel(kind, index)) select({ kind, index });
     const item = doc[KEYS[kind]][index];
     drag = { kind, index, start, moved: false };
@@ -451,6 +547,8 @@ export async function bootEditor(root) {
       drag.riders = [
         ...doc.lights.filter((l) => l.room === item.id).map((o) => ({ o, pos: [...o.pos] })),
         ...doc.acs.filter((a) => a.room === item.id).map((o) => ({ o, pos: [...o.pos] })),
+        ...doc.fans.filter((f) => f.room === item.id).map((o) => ({ o, pos: [...o.pos] })),
+        ...doc.remotes.filter((r) => r.room === item.id).map((o) => ({ o, pos: [...o.pos] })),
         ...doc.furniture.filter((f) => Array.isArray(f.pos) && inside(f.pos)).map((o) => ({ o, pos: [...o.pos] })),
       ];
       drag.openings = doc.openings.filter((o) => inside(o.from) && inside(o.to)).map((o) => ({ o, from: [...o.from], to: [...o.to] }));
@@ -471,11 +569,36 @@ export async function bootEditor(root) {
     const dz = round(pz - drag.start[1]);
     if (!drag.moved && !dx && !dz) return;
     if (!drag.moved) { drag.moved = true; snapshot(); haptic('tick'); }
-    const item = drag.kind === 'resize' ? doc.rooms[drag.index] : doc[KEYS[drag.kind]][drag.index];
+    const item = drag.kind === 'resize'
+      ? doc.rooms[drag.index]
+      : drag.kind === 'resize-furn'
+        ? doc.furniture[drag.index]
+        : doc[KEYS[drag.kind]][drag.index];
 
     if (drag.kind === 'resize') {
       item.rect[2] = fix(Math.max(1, round(drag.rect[2] + px - drag.start[0], 0.1)));
       item.rect[3] = fix(Math.max(1, round(drag.rect[3] + pz - drag.start[1], 0.1)));
+    } else if (drag.kind === 'resize-furn') {
+      const a = (drag.rot * Math.PI) / 180;
+      const rx = px - drag.pos[0];
+      const rz = pz - drag.pos[1];
+      const lx = rx * Math.cos(a) - rz * Math.sin(a);
+      const lz = rx * Math.sin(a) + rz * Math.cos(a);
+      const minW = item.type === 'cornerWardrobe' ? 0.75 : 0.25;
+      const minD = item.type === 'cornerWardrobe' ? 0.75 : 0.15;
+      const newW = fix(Math.max(minW, round(Math.abs(lx) * 2, 0.05)));
+      const newD = fix(Math.max(minD, round(Math.abs(lz) * 2, 0.05)));
+      if (item.type === 'rug') {
+        item.size = [newW, newD];
+      } else if (['picture', 'mirror', 'wallShelf', 'pegboard', 'curtain'].includes(item.type)) {
+        item.width = newW;
+      } else if (item.type === 'beanbag') {
+        item.width = fix(Math.max(newW, newD));
+        delete item.depth;
+      } else {
+        item.width = newW;
+        item.depth = newD;
+      }
     } else if (drag.kind === 'room') {
       const mx = round(px - drag.start[0], 0.1);
       const mz = round(pz - drag.start[1], 0.1);
@@ -493,9 +616,15 @@ export async function bootEditor(root) {
       snapAC(item, [px, pz]);
     } else {
       item.pos = [fix(drag.pos[0] + dx), fix(drag.pos[1] + dz)];
-      if (drag.kind === 'light') {
+      if (drag.kind === 'light' || drag.kind === 'fan' || drag.kind === 'remote') {
         const room = roomAt(item.pos);
         if (room) item.room = room.id;
+      }
+      if (drag.kind === 'fan' && Array.isArray(item.lightIds)) {
+        for (const lid of item.lightIds) {
+          const l = doc.lights.find((x) => x.id === lid);
+          if (l) { l.pos = [...item.pos]; if (item.room) l.room = item.room; }
+        }
       }
     }
     touch();
@@ -552,42 +681,43 @@ export async function bootEditor(root) {
       : h('div.insp-head', h('h2', title), sub ? h('span', sub) : null));
 
     if (kind === 'home') {
-      head('Home', 'Global settings of this plan');
+      head(L('Home', 'Casa'), L('Global settings of this plan', 'Configurações globais desta planta'));
       doc.camera ||= { azimuth: 34, elevation: 47 };
-      if (isPhone) nodes.push(section('Real devices', links.sidebarRow(false, () => select({ kind: 'connections' }))));
-      nodes.push(section('Building',
-        row(bind('Wall height, m', number(0.1), { ...prop(doc, 'wallHeight', 2.6), parse: parseNum }),
-          bind('Inner walls shown, m', number(0.05), { ...prop(doc, 'interiorWallHeight', 1.25), parse: parseNum })),
-        bind('Outdoor temperature, °C', number(1), { ...prop(doc, 'outdoorTemp', 27), parse: parseNum })),
-      section('Default camera',
-        row(bind('Azimuth, °', number(1), { ...prop(doc.camera, 'azimuth', 34), parse: parseNum }),
-          bind('Elevation, °', number(1), { ...prop(doc.camera, 'elevation', 47), parse: parseNum })),
-        h('p.note', 'Walls facing the camera are cut away, so the azimuth decides which side of the home is open.')),
-      section('How it works',
-        h('p.note', isPhone
-          ? 'Tap anything on the plan, or find it under Items, to edit it. “Save” keeps the plan on this iPhone and sends it to your paired computer. Coordinates are metres: x grows to the right (east), z grows downwards (south).'
-          : 'Pick anything on the plan or in the list to edit it. “Save & apply” writes the plan to disk and reloads the panel, the island and the widget. Coordinates are metres: x grows to the right (east), z grows downwards (south).')));
+      if (isPhone) nodes.push(section(L('Real devices', 'Dispositivos reais'), links.sidebarRow(false, () => select({ kind: 'connections' }))));
+      nodes.push(section(L('Building', 'Estrutura'),
+        row(bind(L('Wall height, m', 'Altura da parede, m'), number(0.1), { ...prop(doc, 'wallHeight', 2.6), parse: parseNum }),
+          bind(L('Inner walls shown, m', 'Paredes internas, m'), number(0.05), { ...prop(doc, 'interiorWallHeight', 1.25), parse: parseNum })),
+        bind(L('Outdoor temperature, °C', 'Temperatura externa, °C'), number(1), { ...prop(doc, 'outdoorTemp', 27), parse: parseNum })),
+      section(L('Default camera', 'Câmera padrão'),
+        row(bind(L('Azimuth, °', 'Azimute, °'), number(1), { ...prop(doc.camera, 'azimuth', 34), parse: parseNum }),
+          bind(L('Elevation, °', 'Elevação, °'), number(1), { ...prop(doc.camera, 'elevation', 47), parse: parseNum })),
+        h('p.note', L('Walls facing the camera are cut away, so the azimuth decides which side of the home is open.', 'As paredes voltadas para a câmera ficam abertas — o azimute define o ângulo de visão.'))),
+      section(L('How it works', 'Como funciona'),
+        h('p.note', L(
+          'Pick anything on the plan or in the list to edit it. “Save & apply” writes the plan to disk and reloads the panel, the island and the widget. Coordinates are metres: x grows right (east), z grows down (south).',
+          'Selecione qualquer item na planta ou na lista para editar. “Salvar e aplicar” grava o plano e recarrega o painel, a ilha e o widget. As medidas estão em metros.',
+        ))));
     } else if (kind === 'connections') {
-      head('Connections', 'Where your real lamps and air conditioners live');
-      if (isPhone) nodes.push(h('button.back-link', { onclick: () => select({ kind: 'home' }) }, icon('back', 14, 2.2), 'Home'));
+      head(L('Connections', 'Conexões'), L('Where your real devices live', 'Onde seus dispositivos reais estão conectados'));
+      if (isPhone) nodes.push(h('button.back-link', { onclick: () => select({ kind: 'home' }) }, icon('back', 14, 2.2), L('Home', 'Casa')));
       nodes.push(...links.overview());
     } else if (kind === 'service') {
-      nodes.push(h('button.back-link', { onclick: () => { links.stopPairing(); select({ kind: 'connections' }); } }, icon('back', 14, 2.2), 'Connections'));
+      nodes.push(h('button.back-link', { onclick: () => { links.stopPairing(); select({ kind: 'connections' }); } }, icon('back', 14, 2.2), L('Connections', 'Conexões')));
       nodes.push(h('div.insp-head.svc-head', links.tile(sel.service, 40),
         h('div', h('h2', links.title(sel.service)), h('span', links.blurb(sel.service)))));
       nodes.push(...[links.detail(sel.service, tuyaPanel)].flat());
     } else if (!item) {
-      head('Nothing selected');
-      if (isPhone) nodes.push(h('p.note', 'Tap a room, a lamp or anything else on the plan.'));
+      head(L('Nothing selected', 'Nada selecionado'));
+      if (isPhone) nodes.push(h('p.note', L('Tap a room, a lamp or anything else on the plan.', 'Toque em um cômodo, luz ou móvel na planta.')));
     } else if (kind === 'room') {
       head(item.name || item.id, `id: ${item.id}`);
-      nodes.push(section('Room',
-        bind('Name', text(), prop(item, 'name', '')),
-        bind('Floor', choice(FLOOR_KINDS), { ...prop(item, 'floor', 'oak'), event: 'change' })),
-      section('Position & size, m',
+      nodes.push(section(L('Room', 'Cômodo'),
+        bind(L('Name', 'Nome'), text(), prop(item, 'name', '')),
+        bind(L('Floor', 'Piso'), choice(FLOOR_KINDS), { ...prop(item, 'floor', 'oak'), event: 'change' })),
+      section(L('Position & size, m', 'Posição e tamanho, m'),
         row(bind('X', number(0.1), { ...at(item, 'rect', 0), parse: parseNum }), bind('Z', number(0.1), { ...at(item, 'rect', 1), parse: parseNum })),
-        row(bind('Width', number(0.1), { ...at(item, 'rect', 2), parse: parseNum }), bind('Depth', number(0.1), { ...at(item, 'rect', 3), parse: parseNum })),
-        h('p.note', 'Rooms that share an edge get an interior wall there. Add a door or an “open” gap to connect them.')));
+        row(bind(L('Width', 'Largura'), number(0.1), { ...at(item, 'rect', 2), parse: parseNum }), bind(L('Depth', 'Profundidade'), number(0.1), { ...at(item, 'rect', 3), parse: parseNum })),
+        h('p.note', L('Rooms that share an edge get an interior wall there. Add a door or an “open” gap to connect them.', 'Cômodos encostados ganham uma parede interna. Adicione uma porta ou passagem aberta para conectá-los.'))));
     } else if (kind === 'light') {
       head(item.name || item.id, `id: ${item.id}`);
       item.capabilities ||= [];
@@ -595,31 +725,49 @@ export async function bootEditor(root) {
         get: () => item.capabilities.includes(name),
         set: (on) => { item.capabilities = item.capabilities.filter((c) => c !== name); if (on) item.capabilities.push(name); },
       });
-      nodes.push(section('Light',
-        bind('Name', text(), prop(item, 'name', '')),
-        row(bind('Room', choice(doc.rooms.map((r) => [r.id, r.name || r.id])), { ...prop(item, 'room'), event: 'change' }),
-          bind('Fixture', choice(LIGHT_KINDS), { ...prop(item, 'type'), event: 'change' }))),
-      section('Position, m',
+      nodes.push(section(L('Light', 'Luz'),
+        bind(L('Name', 'Nome'), text(), prop(item, 'name', '')),
+        row(bind(L('Room', 'Cômodo'), choice(doc.rooms.map((r) => [r.id, r.name || r.id])), { ...prop(item, 'room'), event: 'change' }),
+          bind(L('Fixture', 'Modelo'), choice(LIGHT_KINDS), { ...prop(item, 'type'), event: 'change' }))),
+      section(L('Position, m', 'Posição, m'),
         row(bind('X', number(), { ...at(item, 'pos', 0), parse: parseNum }), bind('Z', number(), { ...at(item, 'pos', 1), parse: parseNum })),
-        row(bind('Height (auto if empty)', number(), { ...optional(item, 'y'), parse: optNum }),
-          bind('Rotation, °', number(15), { ...prop(item, 'rot', 0), parse: parseNum })),
-        item.type === 'strip' ? bind('Strip length, m', number(0.1), { ...prop(item, 'length', 1), parse: parseNum }) : null),
-      section('What it can do',
+        row(bind(L('Height (auto if empty)', 'Altura (vazio = auto)'), number(), { ...optional(item, 'y'), parse: optNum }),
+          bind(L('Rotation, °', 'Rotação, °'), number(15), { ...prop(item, 'rot', 0), parse: parseNum })),
+        item.type === 'strip' ? bind(L('Strip length, m', 'Comprimento da fita, m'), number(0.1), { ...prop(item, 'length', 1), parse: parseNum }) : null),
+      section(L('What it can do', 'Recursos'),
         h('div.checks',
-          bind('Dimming', h('input', { type: 'checkbox' }), { ...cap('brightness'), event: 'change' }),
-          bind('White temperature', h('input', { type: 'checkbox' }), { ...cap('temp'), event: 'change' }),
-          bind('Colour', h('input', { type: 'checkbox' }), { ...cap('color'), event: 'change' })),
-        h('p.note', 'Leave all three off for a lamp on a plain smart plug: it is then a simple on/off switch.')),
+          bind(L('Dimming', 'Dimerização (brilho)'), h('input', { type: 'checkbox' }), { ...cap('brightness'), event: 'change' }),
+          bind(L('White temperature', 'Temperatura do branco'), h('input', { type: 'checkbox' }), { ...cap('temp'), event: 'change' }),
+          bind(L('Colour', 'Cor (RGB)'), h('input', { type: 'checkbox' }), { ...cap('color'), event: 'change' })),
+        h('p.note', L('Leave all three off for a plain smart plug (on/off only).', 'Deixe os três desmarcados para tomada/interruptor simples (apenas liga/desliga).'))),
       links.deviceSection(item, 'light', linkHooks));
     } else if (kind === 'ac') {
       head(item.name || item.id, `id: ${item.id}`);
+      const hasAnyIr = Boolean(item.irButtons && Object.values(item.irButtons).some((a) => a && a.type && a.type !== 'simulated'));
+      const setAcIr = (key) => (val) => {
+        item.irButtons ||= {};
+        if (!val) delete item.irButtons[key];
+        else item.irButtons[key] = val;
+        if (Object.keys(item.irButtons).length === 0) delete item.irButtons;
+      };
       nodes.push(section('Air conditioner',
         bind('Name', text(), prop(item, 'name', '')),
         row(bind('Room', choice(doc.rooms.map((r) => [r.id, r.name || r.id])), { ...prop(item, 'room'), event: 'change' }),
-          bind('Mounted on wall', choice(WALLS), { ...prop(item, 'wall', 'north'), event: 'change' }))),
+          bind('Style', choice([['split', 'Split (wall)'], ['window', 'Janela (Window AC)']]), {
+            get: () => item.style || 'split',
+            set: (v) => {
+              const prev = item.style || 'split';
+              item.style = v;
+              if (v === 'window' && (item.y == null || item.y === 2.2)) item.y = 1.35;
+              if (v === 'split' && item.y === 1.35) item.y = 2.2;
+              if (prev !== v) touch();
+            },
+            event: 'change',
+          })),
+        bind('Mounted on wall', choice(WALLS), { ...prop(item, 'wall', 'north'), event: 'change' })),
       section('Position, m',
         row(bind('X', number(), { ...at(item, 'pos', 0), parse: parseNum }), bind('Z', number(), { ...at(item, 'pos', 1), parse: parseNum })),
-        row(bind('Height', number(), { ...prop(item, 'y', 2.2), parse: parseNum }),
+        row(bind('Height', number(), { ...prop(item, 'y', item.style === 'window' ? 1.35 : 2.2), parse: parseNum }),
           bind('Min / max °C', text(), {
             get: () => `${item.min ?? 16}-${item.max ?? 30}`,
             set: ([a, b]) => { item.min = a; item.max = b; },
@@ -627,16 +775,220 @@ export async function bootEditor(root) {
           })),
         h('p.note', 'Dragging the unit on the plan snaps it to the nearest wall of its room.')),
       links.deviceSection(item, 'ac', linkHooks),
-      links.sensorSection(item, linkHooks));
-    } else if (kind === 'furniture') {
-      head(item.type, 'Decoration only');
-      nodes.push(section('Furniture',
-        bind('Type', choice(FURNITURE_TYPES), { ...prop(item, 'type'), event: 'change' }),
+      links.sensorSection(item, linkHooks),
+      h('details.advanced', { open: hasAnyIr || undefined },
+        h('summary', 'Controle IR/RF / DIY (Smart Life Tap-to-Run)'),
+        h('p.note', 'Para Ar de janela ou DIY IR que não aparece com funções diretas na API Tuya, vincule cenas “Tocar para Executar” do app Smart Life aos botões abaixo.'),
+        scenesToolbar(),
+        actionPicker('Liga / Desliga (toggle)', () => item.irButtons?.powerToggle, setAcIr('powerToggle')),
+        actionPicker('Ligar (se separado)', () => item.irButtons?.powerOn, setAcIr('powerOn')),
+        actionPicker('Desligar (se separado)', () => item.irButtons?.powerOff, setAcIr('powerOff')),
+        actionPicker('Temperatura +', () => item.irButtons?.tempUp, setAcIr('tempUp')),
+        actionPicker('Temperatura -', () => item.irButtons?.tempDown, setAcIr('tempDown')),
+        actionPicker('Mudar Modo', () => item.irButtons?.mode, setAcIr('mode')),
+        actionPicker('Velocidade do Fan', () => item.irButtons?.fan, setAcIr('fan'))));
+    } else if (kind === 'fan') {
+      head(item.name || item.id, `id: ${item.id}`);
+      item.actions ||= {};
+      item.lightIds ||= [];
+      const levels = Math.max(1, Math.min(10, Math.round(Number(item.levels) || 3)));
+      const setFanAct = (key) => (val) => {
+        item.actions ||= {};
+        if (!val) delete item.actions[key];
+        else item.actions[key] = val;
+      };
+      const setSpeedAct = (lvl) => (val) => {
+        item.actions ||= {};
+        item.actions.speeds ||= {};
+        if (!val) delete item.actions.speeds[String(lvl)];
+        else item.actions.speeds[String(lvl)] = val;
+      };
+      const toggleFanSmartLight = (lid) => ({
+        get: () => item.lightIds.includes(lid),
+        set: (on) => {
+          item.lightIds = item.lightIds.filter((x) => x !== lid);
+          if (on) {
+            item.lightIds.push(lid);
+            const l = doc.lights.find((x) => x.id === lid);
+            if (l) { l.pos = [...item.pos]; l.room = item.room; }
+          }
+        },
+      });
+      const addSmartBulbToFan = () => {
+        snapshot();
+        const num = item.lightIds.length + 1;
+        const newLight = {
+          id: uniqueId(`${item.id}.bulb`),
+          name: `${item.name} · Luz ${num}`,
+          room: item.room,
+          type: 'ceiling',
+          pos: [...item.pos],
+          capabilities: ['brightness', 'temp', 'color'],
+        };
+        doc.lights.push(newLight);
+        item.lightIds.push(newLight.id);
+        sel = { kind: 'light', index: doc.lights.length - 1 };
+        touch();
+        toast('Lâmpada criada no ventilador — agora vincule o dispositivo real abaixo.');
+      };
+      nodes.push(section('Ventilador de teto',
+        bind('Name', text(), prop(item, 'name', '')),
+        row(bind('Room', choice(doc.rooms.map((r) => [r.id, r.name || r.id])), { ...prop(item, 'room'), event: 'change' }),
+          bind('Velocidades (1–10)', number(1), {
+            get: () => levels,
+            set: (v) => { item.levels = Math.max(1, Math.min(10, Math.round(v))); },
+            parse: parseNum,
+            event: 'change',
+          })),
+        h('div.checks',
+          bind('Luz integrada (IR/RF)', h('input', { type: 'checkbox' }), { get: () => item.hasLight !== false, set: (v) => { item.hasLight = v; }, event: 'change' }),
+          bind('Modo exaustor (reverso)', h('input', { type: 'checkbox' }), { get: () => item.hasReverse !== false, set: (v) => { item.hasReverse = v; }, event: 'change' }))),
+      section(`Lâmpadas smart no ventilador (${item.lightIds.length})`,
+        doc.lights.length
+          ? h('div.checks', doc.lights.map((l) => bind(`${l.name} (${roomName(l.room)})`, h('input', { type: 'checkbox' }), { ...toggleFanSmartLight(l.id), event: 'change' })))
+          : h('p.note', 'Nenhuma lâmpada cadastrada ainda. Crie uma abaixo para vincular sua lâmpada Wi-Fi/Smart Life a este ventilador.'),
+        h('button.btn.wide', { onclick: addSmartBulbToFan }, icon('plus', 14), 'Adicionar lâmpada smart ao ventilador'),
+        h('p.note', 'Você pode incluir 1 ou mais lâmpadas smart no mesmo ventilador. O globo do ventilador no 3D acompanha a cor/brilho delas e o botão de luz controla todas juntas.')),
+      section('Position, m',
         row(bind('X', number(), { ...at(item, 'pos', 0), parse: parseNum }), bind('Z', number(), { ...at(item, 'pos', 1), parse: parseNum })),
-        row(bind('Rotation, °', number(15), { ...prop(item, 'rot', 0), parse: parseNum }),
-          bind('Width, m', number(0.1), { ...optional(item, 'width'), parse: optNum })),
-        bind('Colour (hex, optional)', text(), optional(item, 'color')),
-        h('p.note', 'The short line on the plan marks the front. Rotation 0° faces south (towards the bottom of the plan).')));
+        bind('Height (auto = teto)', number(), { ...optional(item, 'y'), parse: optNum })),
+      section('Ações IR/RF (Smart Life Tap-to-Run)',
+        h('p.note', 'Vincule as cenas “Tocar para Executar” do Smart Life para controlar seu ventilador RF/IR com rastreamento de velocidade.'),
+        scenesToolbar(),
+        actionPicker('Liga / Desliga (toggle)', () => item.actions?.power, setFanAct('power')),
+        actionPicker('Ligar (se separado)', () => item.actions?.powerOn, setFanAct('powerOn')),
+        actionPicker('Desligar (se separado)', () => item.actions?.powerOff, setFanAct('powerOff')),
+        actionPicker('Velocidade +', () => item.actions?.speedUp, setFanAct('speedUp')),
+        actionPicker('Velocidade -', () => item.actions?.speedDown, setFanAct('speedDown')),
+        item.hasLight !== false ? actionPicker('Luz IR/RF (se não usar lâmpada smart)', () => item.actions?.lightToggle, setFanAct('lightToggle')) : null,
+        item.hasReverse !== false ? actionPicker('Reverso / Exaustor', () => item.actions?.reverse, setFanAct('reverse')) : null,
+        levels > 1 ? h('details.advanced',
+          h('summary', `Velocidades diretas (1 a ${levels}, opcional)`),
+          h('p.note', 'Se o controle RF tem um botão separado para cada velocidade, vincule aqui; caso contrário, deixe vazio para usar Velocidade + / -.'),
+          ...Array.from({ length: levels }, (_, idx) => {
+            const lvl = idx + 1;
+            return actionPicker(`Velocidade ${lvl}`, () => item.actions?.speeds?.[String(lvl)], setSpeedAct(lvl));
+          })) : null));
+    } else if (kind === 'remote') {
+      head(item.name || item.id, `id: ${item.id}`);
+      item.powerActions ||= {};
+      item.track ||= { enabled: false, label: 'Nível', unit: '', min: 0, max: 10, step: 1, default: 5 };
+      item.buttons ||= [];
+      const setPowerAct = (key) => (val) => {
+        item.powerActions ||= {};
+        if (!val) delete item.powerActions[key];
+        else item.powerActions[key] = val;
+      };
+      const setTrackAct = (key) => (val) => {
+        if (!val) delete item.track[key];
+        else item.track[key] = val;
+      };
+      nodes.push(section('Controle Universal IR/RF / DIY',
+        bind('Name', text(), prop(item, 'name', '')),
+        row(bind('Room', choice(doc.rooms.map((r) => [r.id, r.name || r.id])), { ...prop(item, 'room'), event: 'change' }),
+          bind('Icon', choice(REMOTE_ICONS), { ...prop(item, 'icon', 'remote'), event: 'change' })),
+        h('div.checks',
+          bind('Botão Liga / Desliga', h('input', { type: 'checkbox' }), { get: () => item.hasPower !== false, set: (v) => { item.hasPower = v; }, event: 'change' }))),
+      section('Position, m',
+        row(bind('X', number(), { ...at(item, 'pos', 0), parse: parseNum }), bind('Z', number(), { ...at(item, 'pos', 1), parse: parseNum })),
+        bind('Height, m', number(), { ...prop(item, 'y', 0.85), parse: parseNum })),
+      item.hasPower !== false ? section('Ações de Power',
+        scenesToolbar(),
+        actionPicker('Power (toggle)', () => item.powerActions?.toggle, setPowerAct('toggle')),
+        actionPicker('Ligar (on)', () => item.powerActions?.on, setPowerAct('on')),
+        actionPicker('Desligar (off)', () => item.powerActions?.off, setPowerAct('off'))) : null,
+      section('Controle com Nível (+ / -) e Track',
+        h('div.checks',
+          bind('Ativar barra de nível (+ / -)', h('input', { type: 'checkbox' }), { get: () => Boolean(item.track.enabled), set: (v) => { item.track.enabled = v; }, event: 'change' })),
+        item.track.enabled ? [
+          row(bind('Rótulo (ex: Volume)', text(), prop(item.track, 'label', 'Nível')),
+            bind('Unidade (ex: °C, %)', text(), prop(item.track, 'unit', ''))),
+          row(bind('Mínimo', number(1), { ...prop(item.track, 'min', 0), parse: parseNum }),
+            bind('Máximo', number(1), { ...prop(item.track, 'max', 10), parse: parseNum })),
+          row(bind('Passo', number(1), { ...prop(item.track, 'step', 1), parse: parseNum }),
+            bind('Valor inicial', number(1), { ...prop(item.track, 'default', 5), parse: parseNum })),
+          actionPicker('Botão + (aumentar)', () => item.track.upAction, setTrackAct('upAction')),
+          actionPicker('Botão - (diminuir)', () => item.track.downAction, setTrackAct('downAction')),
+        ] : null),
+      section(`Botões do controle (${item.buttons.length})`,
+        scenesToolbar(),
+        ...item.buttons.map((btn, idx) => h('div.remote-btn-card',
+          row(
+            bind('Nome', text(), prop(btn, 'label', '')),
+            bind('Ícone', choice(BTN_ICONS), { ...prop(btn, 'icon', 'radio'), event: 'change' })),
+          actionPicker('Ação ao clicar', () => btn.action, (val) => { btn.action = val || null; }),
+          h('button.btn.link.danger-link', {
+            onclick: () => { snapshot(); item.buttons.splice(idx, 1); touch(); },
+          }, icon('trash', 13), 'Remover botão'))),
+        h('button.btn.wide', {
+          onclick: () => {
+            snapshot();
+            item.buttons.push({ id: `btn-${Date.now().toString(36)}`, label: `Botão ${item.buttons.length + 1}`, icon: 'radio', action: null });
+            touch();
+          },
+        }, icon('plus', 14), 'Adicionar botão')));
+    } else if (kind === 'furniture') {
+      head(FURNITURE_LABELS[item.type] || item.type, L('Decoration only', 'Decoração'));
+      const isPicture = item.type === 'picture';
+      const isCornerWardrobe = item.type === 'cornerWardrobe';
+      const isWallMounted = ['picture', 'wallShelf', 'mirror', 'pegboard', 'curtain'].includes(item.type);
+      const hasHeight = ['picture', 'mirror', 'pegboard', 'curtain', 'wardrobe', 'cornerWardrobe', 'bookshelf', 'plant'].includes(item.type);
+      const pickPictureImage = () => {
+        const input = h('input', { type: 'file', accept: 'image/*' });
+        input.addEventListener('change', () => {
+          const file = input.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            const img = new Image();
+            img.onload = () => {
+              const maxSide = 512;
+              const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+              const cw = Math.max(1, Math.round(img.width * scale));
+              const ch = Math.max(1, Math.round(img.height * scale));
+              const c = document.createElement('canvas');
+              c.width = cw; c.height = ch;
+              c.getContext('2d').drawImage(img, 0, 0, cw, ch);
+              snapshot();
+              item.image = c.toDataURL('image/jpeg', 0.86);
+              if (item.height == null) {
+                const w = item.width || 0.85;
+                item.height = fix(clamp(round(w * (ch / cw)), 0.25, 1.5));
+              }
+              touch();
+              toast(L('Image applied to picture frame!', 'Imagem aplicada ao quadro!'));
+            };
+            img.src = String(reader.result);
+          };
+          reader.readAsDataURL(file);
+        });
+        input.click();
+      };
+      nodes.push(section(L('Furniture', 'Móvel'),
+        bind(L('Type', 'Tipo'), choice(FURNITURE_TYPES.map((t) => [t, FURNITURE_LABELS[t] || t])), { ...prop(item, 'type'), event: 'change' }),
+        row(bind('X', number(), { ...at(item, 'pos', 0), parse: parseNum }), bind('Z', number(), { ...at(item, 'pos', 1), parse: parseNum })),
+        row(bind(L('Rotation, °', 'Rotação, °'), number(15), { ...prop(item, 'rot', 0), parse: parseNum }),
+          bind(L('Width, m', 'Largura, m'), number(0.05), { ...optional(item, 'width'), parse: optNum })),
+        !isWallMounted && item.type !== 'rug' ? bind(L('Depth, m', 'Profundidade, m'), number(0.05), { ...optional(item, 'depth'), parse: optNum }) : null,
+        isCornerWardrobe ? h('div.checks',
+          bind(L('Flip L direction (mirror)', 'Inverter lado do L (espelhar)'), h('input', { type: 'checkbox' }), { get: () => Boolean(item.flip), set: (v) => { item.flip = v; }, event: 'change' })) : null,
+        (hasHeight || isWallMounted) ? row(
+          hasHeight ? bind(L('Height, m', 'Altura, m'), number(0.05), { ...optional(item, 'height'), parse: optNum }) : h('span'),
+          bind(L('Elevation Y, m', 'Elevação Y, m'), number(0.05), { ...optional(item, 'y'), parse: optNum })) : null,
+        bind(L('Colour (hex, optional)', 'Cor (hex, opcional)'), text(), optional(item, 'color')),
+        h('p.note', L(
+          'Drag the blue dot at the corner on the 2D grid to resize. The short line marks the front (0° faces south).',
+          'Arraste a bolinha azul no canto do móvel no mapa 2D para redimensionar. A linha curta marca a frente (0° aponta para o sul).',
+        ))),
+      isPicture ? section(L('Picture image', 'Imagem do quadro'),
+        item.image ? h('div.pic-preview', h('img', { src: item.image, alt: 'Picture preview' })) : null,
+        h('div.fields',
+          h('button.btn.primary', { onclick: pickPictureImage }, icon('camera', 14), item.image ? L('Change image…', 'Trocar imagem…') : L('Choose image…', 'Escolher imagem…')),
+          item.image ? h('button.btn', { onclick: () => { snapshot(); delete item.image; touch(); toast(L('Image removed', 'Imagem removida')); } }, icon('trash', 14), L('Remove', 'Remover')) : null),
+        h('p.note', L(
+          'Images are automatically resized (up to 512 px) and saved inside the plan file for offline use.',
+          'A imagem é redimensionada automaticamente (até 512 px) e salva dentro do arquivo do plano para funcionar offline.',
+        ))) : null);
     } else if (kind === 'opening') {
       head(item.type || 'door', 'A gap or a window in a wall');
       nodes.push(section('Opening',
@@ -692,6 +1044,69 @@ export async function bootEditor(root) {
   let loginTimer = 0;
   function stopLoginPolling() { clearInterval(loginTimer); loginTimer = 0; }
 
+  async function fetchScenes() {
+    if (!isNative || !tuya.account.connected) { tuya.scenes = null; return; }
+    tuya.scenesBusy = true;
+    try {
+      tuya.scenes = (await call('smartlife.scenes')).scenes || [];
+    } catch {
+      tuya.scenes = [];
+    }
+    tuya.scenesBusy = false;
+    if (['service', 'ac', 'fan', 'remote'].includes(sel.kind)) renderInspector();
+  }
+
+  function scenesToolbar() {
+    if (!tuya.account.connected) {
+      return h('p.note', L('Connect your Smart Life account in Connections to list Tap-to-Run scenes here.', 'Conecte sua conta Smart Life em Conexões para listar cenas Tap-to-Run aqui.'));
+    }
+    if (tuya.scenes === null && !tuya.scenesBusy && isNative) setTimeout(fetchScenes, 0);
+    return h('div.scene-bar',
+      h('span', tuya.scenesBusy ? L('Loading Smart Life scenes…', 'Carregando cenas Smart Life…') : L(`${(tuya.scenes || []).length} Tap-to-Run scenes available`, `${(tuya.scenes || []).length} cenas Tap-to-Run disponíveis`)),
+      h('button.btn.link', { onclick: () => fetchScenes() }, icon('auto', 13), L('Refresh', 'Atualizar')));
+  }
+
+  function actionPicker(label, getAction, setAction) {
+    const cur = getAction();
+    const currentKey = cur?.type === 'smartlife_scene' ? `sl:${cur.homeId}:${cur.sceneId}` : '';
+    const opts = [['', L('— Simulated (no scene) —', '— Simulado (nenhuma cena) —')]];
+    const seen = new Set();
+    for (const s of tuya.scenes || []) {
+      const k = `sl:${s.homeId}:${s.id}`;
+      seen.add(k);
+      opts.push([k, `Smart Life · ${s.name}`]);
+    }
+    if (currentKey && !seen.has(currentKey)) {
+      opts.push([currentKey, `Smart Life · ${cur.label || cur.sceneId}`]);
+    }
+    const selEl = choice(opts);
+    selEl.value = currentKey;
+    selEl.addEventListener('change', () => {
+      snapshot(`act:${label}:${sel.kind}:${sel.index}`);
+      const v = selEl.value;
+      if (!v) {
+        setAction(null);
+      } else if (v.startsWith('sl:')) {
+        const [, homeId, sceneId] = v.split(':');
+        const found = (tuya.scenes || []).find((s) => String(s.homeId) === homeId && String(s.id) === sceneId);
+        setAction({ type: 'smartlife_scene', homeId, sceneId, label: found?.name || sceneId });
+      }
+      touch();
+    });
+    const testBtn = currentKey && isNative
+      ? h('button.btn.mini-test', {
+          title: 'Testar comando agora',
+          onclick: async () => {
+            try {
+              await call('action', { id: 'editor-test', action: getAction(), repeat: 1 });
+              toast('Comando enviado!');
+            } catch (e) { toast(e.message, true); }
+          },
+        }, icon('zap', 13))
+      : null;
+    return h('label.field', h('span', label), h('div.action-row', selEl, testBtn));
+  }
+
   async function fetchDevices() {
     tuya.busy = true; tuya.error = null;
     if (sel.kind === 'service') renderInspector();
@@ -702,6 +1117,7 @@ export async function bootEditor(root) {
       tuya.devices = null;
     }
     tuya.busy = false;
+    fetchScenes();
     renderSidebar();
     if (sel.kind === 'service') renderInspector();
   }
@@ -712,10 +1128,18 @@ export async function bootEditor(root) {
     if (!tuya.devices) return null;
     if (!tuya.devices.length) return h('p.note.bad', 'Connected, but this account has no devices yet.');
     const used = new Map([...doc.lights, ...doc.acs].filter((d) => d.tuya?.deviceId).map((d) => [d.tuya.deviceId, d.name]));
-    return h('div.devices-list', h('h3', `${tuya.devices.length} devices in your account`), tuya.devices.map((d) => h('div.device',
-      h(`span.dot${d.online ? '.on' : ''}`),
-      h('div', h('b', d.name), h('span', `${d.product || d.category || 'device'} · ${d.codes.join(', ') || 'no functions reported'}`)),
-      used.has(d.id) ? h('span.pill.on', used.get(d.id)) : null)));
+    const list = [
+      h('div.devices-list', h('h3', `${tuya.devices.length} devices in your account`), tuya.devices.map((d) => h('div.device',
+        h(`span.dot${d.online ? '.on' : ''}`),
+        h('div', h('b', d.name), h('span', `${d.product || d.category || 'device'} · ${d.codes.join(', ') || 'sem DPs (use Tap-to-Run para IR/RF)'}`)),
+        used.has(d.id) ? h('span.pill.on', used.get(d.id)) : null))),
+    ];
+    if (tuya.scenes?.length) {
+      list.push(h('div.devices-list', h('h3', `${tuya.scenes.length} cenas Tap-to-Run (IR / RF / DIY)`), tuya.scenes.map((s) => h('div.device',
+        h('span.dot.on'),
+        h('div', h('b', s.name), h('span', `${s.home || 'Smart Life'} · id ${s.id}`))))));
+    }
+    return list;
   }
 
   function tuyaPanel() {
@@ -820,7 +1244,7 @@ export async function bootEditor(root) {
       dirty = false;
       validate();
       haptic('success');
-      toast(isPhone ? 'Saved' : 'Saved — the panel now shows this home');
+      toast(isPhone ? L('Saved', 'Salvo') : L('Saved — the panel now shows this home', 'Salvo — o painel foi atualizado'));
     } catch (e) {
       toast(e.message, true);
     }
@@ -932,6 +1356,7 @@ export async function bootEditor(root) {
     listSheet.append(h('div.p-modal-head', h('b', 'Items'), h('button.p-text', { onclick: closeModals }, 'Done')), sidebar);
     const addables = [
       ['room', 'home', 'Room'], ['light', 'bulb', 'Lamp'], ['ac', 'ac', 'Air conditioner'],
+      ['fan', 'fan', 'Ceiling fan'], ['remote', 'remote', 'IR/RF Remote'],
       ['opening', 'opening', 'Door or window'], ['furniture', 'furniture', 'Furniture'], ['scene', 'sparkles', 'Scene'],
     ];
     addSheet.append(h('div.p-modal-head', h('b', 'Add to the plan'), h('button.p-text', { onclick: closeModals }, 'Cancel')),
