@@ -50,6 +50,17 @@ internal sealed class AppSettings
     /// <summary>"auto" (follows Windows UI language), "pt-BR", or "en".</summary>
     public string Language { get; set; } = "auto";
 
+    /// <summary>3D rendering quality: "high", "balanced" (default), or "low".</summary>
+    public string PerfQuality { get; set; } = "balanced";
+    /// <summary>Maximum animation frame rate for 3D views: 60, 30 (default), or 15.</summary>
+    public int PerfMaxFps { get; set; } = 30;
+    /// <summary>Release WebGL/3D buffers shortly after the panel or island is hidden.</summary>
+    public bool PerfUnloadHidden3D { get; set; } = true;
+    /// <summary>Show the 3D house preview inside the Island and Desktop Widget.</summary>
+    public bool PerfIsland3D { get; set; } = true;
+    /// <summary>Automatically unload/pause 3D and background timers while a fullscreen game/app is active.</summary>
+    public bool PerfGameMode { get; set; } = true;
+
     /// <summary>Concrete language code ("pt-BR" or "en") used by the shell and WebViews.</summary>
     public string ResolvedLanguage => Language switch
     {
@@ -88,7 +99,21 @@ internal sealed class AppSettings
         HotkeyKey = (int)(json.Num("hotkeyKey") ?? HotkeyKey);
         TrayBadge = json.Bool("trayBadge") ?? TrayBadge;
         Language = json.Str("language") is "pt-BR" or "en" or "auto" ? json.Str("language")! : "auto";
+        PerfQuality = json.Str("perfQuality") is "high" or "balanced" or "low" ? json.Str("perfQuality")! : "balanced";
+        PerfMaxFps = (int)(json.Num("perfMaxFps") ?? PerfMaxFps) is var fps && fps is 15 or 30 or 60 ? fps : 30;
+        PerfUnloadHidden3D = json.Bool("perfUnloadHidden3D") ?? PerfUnloadHidden3D;
+        PerfIsland3D = json.Bool("perfIsland3D") ?? PerfIsland3D;
+        PerfGameMode = json.Bool("perfGameMode") ?? PerfGameMode;
     }
+
+    public JsonObject PerfJson() => new()
+    {
+        ["quality"] = PerfQuality,
+        ["maxFps"] = PerfMaxFps,
+        ["unloadHidden3D"] = PerfUnloadHidden3D,
+        ["island3D"] = PerfIsland3D,
+        ["gameMode"] = PerfGameMode,
+    };
 
     public JsonObject ToJson()
     {
@@ -112,6 +137,11 @@ internal sealed class AppSettings
             ["trayBadge"] = TrayBadge,
             ["language"] = Language,
             ["resolvedLanguage"] = ResolvedLanguage,
+            ["perfQuality"] = PerfQuality,
+            ["perfMaxFps"] = PerfMaxFps,
+            ["perfUnloadHidden3D"] = PerfUnloadHidden3D,
+            ["perfIsland3D"] = PerfIsland3D,
+            ["perfGameMode"] = PerfGameMode,
         };
         if (WidgetPosition is { } p) { json["widgetX"] = p.X; json["widgetY"] = p.Y; }
         return json;
@@ -152,6 +182,17 @@ internal sealed class AppSettings
                 var lang = value?.GetValue<string>() ?? "auto";
                 Language = lang is "pt-BR" or "en" or "auto" ? lang : "auto";
                 break;
+            case "perfQuality":
+                var q = value?.GetValue<string>() ?? "balanced";
+                PerfQuality = q is "high" or "balanced" or "low" ? q : "balanced";
+                break;
+            case "perfMaxFps":
+                var fps = (int)(value?.GetValue<double>() ?? 30);
+                PerfMaxFps = fps is 15 or 30 or 60 ? fps : 30;
+                break;
+            case "perfUnloadHidden3D": PerfUnloadHidden3D = B(); break;
+            case "perfIsland3D": PerfIsland3D = B(); break;
+            case "perfGameMode": PerfGameMode = B(); break;
             default: return false;
         }
         Save();

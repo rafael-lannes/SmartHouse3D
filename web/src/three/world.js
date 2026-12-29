@@ -21,9 +21,22 @@ const EL_MAX = 70;
 const ZOOM_MIN = 0.55;     // closest
 const ZOOM_MAX = 1.2;
 
-export function createWorld(canvas, config, store, { onHover, onPick, background = STAGE_BG }) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+export function createWorld(canvas, config, store, { onHover, onPick, background = STAGE_BG, perf = {}, compact = false }) {
+  const quality = perf.quality === 'high' || perf.quality === 'low' ? perf.quality : 'balanced';
+  const maxFps = [15, 30, 60].includes(Number(perf.maxFps)) ? Number(perf.maxFps) : 30;
+  const minFrameMs = maxFps >= 60 ? 0 : (1000 / maxFps) - 1;
+  const useComposer = quality === 'high' || (quality === 'balanced' && !compact);
+  const maxPr = quality === 'high' ? 2 : quality === 'balanced' ? (compact ? 1.25 : 1.5) : 1;
+  const shadowSize = quality === 'high' ? (compact ? 1024 : 2048) : quality === 'balanced' ? (compact ? 512 : 1024) : 512;
+  const maxLampShadows = quality === 'high' ? 8 : quality === 'balanced' ? (compact ? 2 : 4) : 1;
+
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: !useComposer && quality !== 'low',
+    alpha: false,
+    powerPreference: quality === 'high' ? 'high-performance' : 'low-power',
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPr));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
@@ -64,7 +77,7 @@ export function createWorld(canvas, config, store, { onHover, onPick, background
   // and let the rest light the room without casting.
   const SHADOW_PRIORITY = { ceiling: 0, pendant: 1, floor: 2, spots: 3, table: 4, strip: 9 };
   const canShadow = (unit) => unit.lights.some((l) => l.userData.canShadow);
-  const shadowCap = Math.max(1, Math.min(8, renderer.capabilities.maxTextures - 6));
+  const shadowCap = Math.max(1, Math.min(maxLampShadows, renderer.capabilities.maxTextures - 6));
   const ranked = [...lights.values()].sort((a, b) =>
     (SHADOW_PRIORITY[a.cfg.type] ?? 9) - (SHADOW_PRIORITY[b.cfg.type] ?? 9));
   // One lamp per room first, so every room keeps some depth, then fill up to the cap.
@@ -119,7 +132,7 @@ export function createWorld(canvas, config, store, { onHover, onPick, background
   moon.position.copy(center).add(new THREE.Vector3(camDir.x * 3.2 + 1.5, 10, camDir.z * 3.2 - 1.5));
   moon.target.position.copy(center);
   moon.castShadow = true;
-  moon.shadow.mapSize.set(2048, 2048);
+  moon.shadow.mapSize.set(shadowSize, shadowSize);
   const sc = moon.shadow.camera;
   sc.left = sc.bottom = -span * 0.85;
   sc.right = sc.top = span * 0.85;
@@ -132,12 +145,23 @@ export function createWorld(canvas, config, store, { onHover, onPick, background
 
   /* ---------- post-processing ---------- */
 
-  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
-  const composer = new EffectComposer(renderer, target);
-  composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.34, 0.5, 1.0);
-  composer.addPass(bloom);
-  composer.addPass(new OutputPass());
+  let target = null;
+  let composer = null;
+  if (useComposer) {
+    target = new THREE.WebGLRenderTarget(4, 4, {
+      type: THREE.HalfFloatType,
+      samples: quality === 'high' ? 4 : 2,
+    });
+    composer = new EffectComposer(renderer, target);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.34, 0.5, 1.0);
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+  }
+  const renderFrame = (dt) => {
+    if (composer) composer.render(dt);
+    else renderer.render(scene, camera);
+  };
 
   /* ---------- camera rig ---------- */
 
@@ -379,19 +403,29 @@ export function createWorld(canvas, config, store, { onHover, onPick, background
 
   let raf = 0;
   let last = 0;
+  let lastRender = 0;
   let awake = 0;       // frames still owed after the last change
   let running = false;
   let shadowFrames = 3;
 
   function wake(frames = 2) {
     awake = Math.max(awake, frames);
-    if (running && !raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
+    if (running && !raf) {
+      last = performance.now();
+      lastRender = 0;
+      raf = requestAnimationFrame(frame);
+    }
   }
 
   function frame(now) {
     raf = 0;
-    const dt = Math.min(0.05, (now - last) / 1000);
+    if (minFrameMs > 0 && lastRender > 0 && (now - lastRender) < minFrameMs) {
+      if (running) raf = requestAnimationFrame(frame);
+      return;
+    }
+    const dt = Math.min(0.08, Math.max(0.001, (now - last) / 1000));
     last = now;
+    lastRender = now;
     let active = updateRig(dt);
     for (const unit of lights.values()) active = unit.update(dt) || active;
     for (const unit of acs.values()) active = unit.update(dt) || active;
@@ -399,7 +433,7 @@ export function createWorld(canvas, config, store, { onHover, onPick, background
     for (const unit of remotes.values()) active = unit.update(dt) || active;
     if (shadowFrames > 0) { renderer.shadowMap.needsUpdate = true; shadowFrames--; active = true; }
     if (active || awake > 0) {
-      composer.render(dt);
+      renderFrame(dt);
       awake = Math.max(0, awake - 1);
       if (hovered && active) onHover({ ...hovered, ...screenAnchor(hovered) });
     }
@@ -411,11 +445,13 @@ export function createWorld(canvas, config, store, { onHover, onPick, background
     if (!r.width || !r.height) return;
     width = r.width;
     height = r.height;
-    const pr = Math.min(window.devicePixelRatio || 1, 2);
+    const pr = Math.min(window.devicePixelRatio || 1, maxPr);
     renderer.setPixelRatio(pr);
     renderer.setSize(width, height, false);
-    composer.setPixelRatio(pr);
-    composer.setSize(width, height);
+    if (composer) {
+      composer.setPixelRatio(pr);
+      composer.setSize(width, height);
+    }
     camera.aspect = width / height;
     // Centre the model between header and panel by shifting the projection window.
     camera.setViewOffset(width, height, 0, -(topInset - bottomInset) / 2, width, height);
@@ -469,8 +505,18 @@ export function createWorld(canvas, config, store, { onHover, onPick, background
       running = false;
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
-      composer.dispose();
-      target.dispose();
+      scene.traverse((obj) => {
+        obj.geometry?.dispose?.();
+        const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+        for (const m of mats) {
+          for (const val of Object.values(m)) {
+            if (val && typeof val === 'object' && val.isTexture) val.dispose();
+          }
+          m.dispose?.();
+        }
+      });
+      composer?.dispose();
+      target?.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },
@@ -485,7 +531,7 @@ export function createWorld(canvas, config, store, { onHover, onPick, background
         for (const unit of remotes.values()) unit.update(0.05);
       }
       renderer.shadowMap.needsUpdate = true;
-      composer.render(0);
+      renderFrame(0);
     },
   };
 

@@ -9,6 +9,7 @@ import { L, setLang } from '../i18n.js';
 
 const PANES = () => [
   { id: 'general', name: L('General', 'Geral'), icon: 'settings' },
+  { id: 'performance', name: L('Performance', 'Desempenho'), icon: 'gauge' },
   { id: 'island', name: L('Island', 'Ilha'), icon: 'box' },
   { id: 'widget', name: L('Desktop widget', 'Widget da área de trabalho'), icon: 'laptop' },
   { id: 'home', name: L('Home', 'Casa'), icon: 'home' },
@@ -160,6 +161,49 @@ export function bootSettings(root) {
       render();
     }
   });
+
+  function performance() {
+    return [
+      h('p.s-lead', L(
+        'Tune RAM, CPU and GPU/VRAM usage so SmartHouse3D stays always ready in the tray without impacting games or heavy workloads.',
+        'Ajuste o uso de RAM, CPU e GPU/VRAM para manter o SmartHouse3D sempre disponível na bandeja sem impactar jogos ou tarefas pesadas.',
+      )),
+      group(
+        row('gauge', L('3D graphics quality', 'Qualidade gráfica 3D'),
+          L('Balanced cuts ~65% of 3D VRAM with nearly identical visuals. Low disables bloom & MSAA for minimum GPU footprint.',
+            'Equilibrada reduz ~65% da VRAM 3D com visual quase idêntico. Baixa desativa bloom e MSAA para uso mínimo de GPU.'),
+          choice(state.perfQuality || 'balanced', [
+            ['low', L('Low', 'Baixa')],
+            ['balanced', L('Balanced', 'Equilibrada')],
+            ['high', L('High', 'Alta')],
+          ], (v) => set('perfQuality', v), L('3D graphics quality', 'Qualidade gráfica 3D'))),
+        row('activity', L('3D animation frame cap', 'Limite de FPS das animações 3D'),
+          L('Caps fan spin, AC airflow and camera transitions so the GPU never renders at 144+ FPS unnecessarily.',
+            'Limita o giro do ventilador, ar do AC e transições para a GPU nunca renderizar a 144+ FPS à toa.'),
+          choice(String(state.perfMaxFps || 30), [
+            ['15', '15 FPS'],
+            ['30', '30 FPS'],
+            ['60', '60 FPS'],
+          ], (v) => set('perfMaxFps', Number(v)), L('3D animation frame cap', 'Limite de FPS das animações 3D'))),
+        row('zap', L('Release 3D / VRAM when hidden', 'Liberar 3D / VRAM quando oculto'),
+          L('Frees WebGL GPU memory a few seconds after closing the panel or collapsing the island, and restores it automatically on open.',
+            'Libera a memória de vídeo (WebGL) poucos segundos após fechar o painel ou recolher a ilha, recriando automaticamente ao abrir.'),
+          toggle(state.perfUnloadHidden3D !== false, (v) => set('perfUnloadHidden3D', v), L('Release 3D / VRAM when hidden', 'Liberar 3D / VRAM quando oculto'))),
+        row('box', L('3D preview in Island & Widget', 'Modelo 3D na Ilha e no Widget'),
+          L('Turn off to show only quick controls and scenes in the Island/Widget — zero 3D memory outside the main panel.',
+            'Desative para mostrar apenas controles rápidos e cenas na Ilha/Widget — zero memória 3D fora do painel principal.'),
+          toggle(state.perfIsland3D !== false, (v) => set('perfIsland3D', v), L('3D preview in Island & Widget', 'Modelo 3D na Ilha e no Widget'))),
+        row('film', L('Game Mode (auto-pause in fullscreen)', 'Modo Jogo (pausa automática em tela cheia)'),
+          L('Immediately releases hidden 3D contexts and pauses background timers whenever a fullscreen game or app is running.',
+            'Libera imediatamente os contextos 3D ocultos e pausa timers em segundo plano sempre que um jogo ou app estiver em tela cheia.'),
+          toggle(state.perfGameMode !== false, (v) => set('perfGameMode', v), L('Game Mode (auto-pause in fullscreen)', 'Modo Jogo (pausa automática em tela cheia)'))),
+      ),
+      h('p.s-note', L(
+        'Tip: turning off the Island or Desktop Widget completely shuts down its background WebView process to save extra RAM.',
+        'Dica: desativar a Ilha ou o Widget da área de trabalho encerra completamente o processo WebView dele, economizando RAM extra.',
+      )),
+    ];
+  }
 
   function island() {
     const on = state.islandEnabled;
@@ -374,7 +418,7 @@ export function bootSettings(root) {
     ];
   }
 
-  const BUILD = { general, island, widget, home, connections, iphone, ai, shortcuts, about };
+  const BUILD = { general, performance, island, widget, home, connections, iphone, ai, shortcuts, about };
 
   function render() {
     brandVersion.textContent = L(`Version ${state.version}`, `Versão ${state.version}`);
@@ -399,6 +443,7 @@ function describeKeys(ev) {
 function sample() {
   return {
     version: '1.1.5', language: 'auto', resolvedLanguage: 'pt-BR',
+    perfQuality: 'balanced', perfMaxFps: 30, perfUnloadHidden3D: true, perfIsland3D: true, perfGameMode: true,
     startWithWindows: 'on', hotkeyEnabled: true, hotkeyText: 'Ctrl+Alt+H', hotkeyProblem: '', trayBadge: true,
     islandEnabled: true, islandRest: 'tab', islandWidth: 'compact', islandOpacity: 80, islandDelay: 220, islandPeek: true, islandHideInFullscreen: true, islandDisplay: '',
     displays: [{ id: '', name: 'Display 1 (main) · 1920×1080' }, { id: 'B', name: 'Display 2 · 2560×1080' }],

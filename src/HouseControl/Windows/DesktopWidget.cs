@@ -35,7 +35,9 @@ internal sealed class DesktopWidget : OverlayWindow
         };
         Host.Message += (_, message) =>
         {
-            if (message["type"]?.GetValue<string>() == "widget.drag" && !_settings.WidgetLocked) BeginDrag();
+            var type = message["type"]?.GetValue<string>();
+            if (type == "widget.drag" && !_settings.WidgetLocked) BeginDrag();
+            else if (type == "ready") Host.Call("widgetVisible", _overDesktop);
         };
     }
 
@@ -60,7 +62,9 @@ internal sealed class DesktopWidget : OverlayWindow
     private void ForegroundChanged(IntPtr window)
     {
         if (!IsShown || window == Handle) return;
+        var wasOverDesktop = _overDesktop;
         _overDesktop = IsDesktop(window);
+        if (_overDesktop != wasOverDesktop) Host.Call("widgetVisible", _overDesktop);
         if (Environment.GetEnvironmentVariable("HOUSE_DEBUG_WIDGET") is { Length: > 0 })
         {
             var name = new StringBuilder(64);

@@ -43,7 +43,8 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
 
   /* ---------- skeleton ---------- */
 
-  const canvas = h('canvas', { tabindex: -1 });
+  let canvas = h('canvas', { tabindex: -1 });
+  const stage = h('div.stage', canvas);
   const tooltip = h('div.tooltip');
   const homeSub = h('div.home-sub');
   const power = h('button.round.power', { title: L('Everything on / off', 'Ligar / desligar tudo'), 'aria-label': L('Toggle everything', 'Alternar tudo'), onclick: toggleEverything }, icon('power', 21, 2.2));
@@ -67,7 +68,7 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
   const toastEl = h('div.panel-toast');
 
   const clip = h('div.card-clip',
-    h('div.stage', canvas),
+    stage,
     h('div.tint'),
     h('header.top',
       h('div.home', h('div.home-badge', h('img', { src: './icon.png', alt: 'SmartHouse3D', style: { width: '100%', height: '100%', borderRadius: 'inherit', display: 'block', objectFit: 'cover' } })),
@@ -1246,9 +1247,16 @@ export function createPanel(root, config, store, { onFocus, onMenu }) {
   update();
 
   return {
-    canvas,
+    get canvas() { return canvas; },
+    resetCanvas() {
+      const next = h('canvas', { tabindex: -1 });
+      canvas.replaceWith(next);
+      canvas = next;
+      return canvas;
+    },
+    markReady() { card.classList.remove('booting'); },
     card,
-    attach(w) { world = w; card.classList.remove('booting'); },
+    attach(w) { world = w; if (w) card.classList.remove('booting'); },
     showTooltip,
     openSheet,
     closeSheet,

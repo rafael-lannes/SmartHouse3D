@@ -21,6 +21,9 @@ const PEEK_MS = 2400;
 
 export async function bootIsland(root, { desk = false } = {}) {
   const boot = window.__HOUSE_BOOT__?.island || {};
+  const perf = window.__HOUSE_BOOT__?.perf || {};
+  const show3D = perf.island3D !== false;
+  const unloadHidden3D = perf.unloadHidden3D !== false;
   const query = new URLSearchParams(location.search);
   // The notch this island grows out of, in points. A screen without one gets a drawn tab.
   const notch = {
@@ -45,7 +48,7 @@ export async function bootIsland(root, { desk = false } = {}) {
 
   const earLeft = h('div.ear.left');
   const earRight = h('div.ear.right');
-  const canvas = h('canvas', { tabindex: -1 });
+  const stage = h('div.isle-stage');
   const title = h('div.isle-title', h('span.isle-badge', h('img', { src: './icon.png', alt: '', style: { width: '16px', height: '16px', borderRadius: '4px', display: 'block' } })), h('b', config.name));
   const status = h('div.isle-status');
   const power = h('button.isle-power', { 'aria-label': 'Everything on / off', onclick: toggleEverything }, icon('power', 15, 2.4));
@@ -53,11 +56,12 @@ export async function bootIsland(root, { desk = false } = {}) {
   const list = h('div.isle-list');
   const body = h('div.isle-body',
     h('div.isle-head', title, h('i.isle-gap'), h('div.isle-right', status, power)),
-    h('div.isle-main', h('div.isle-stage', canvas), h('div.isle-side', scenes, list)));
+    h('div.isle-main', stage, h('div.isle-side', scenes, list)));
   const shape = h('div.isle-shape', earLeft, earRight, body);
   const isle = h('div.isle', h('div.isle-glow'), shape);
   isle.dataset.state = 'collapsed';
   isle.classList.toggle('real', notch.real);
+  isle.classList.toggle('no-3d', !show3D);
   // At rest on Windows: a tab with what is on, or only a slim line until the pointer comes.
   isle.classList.toggle('slim', (boot.rest || query.get('rest')) === 'slim');
   // The desktop widget: the open island as a card that stays open, moved by its title.
@@ -352,32 +356,64 @@ export async function bootIsland(root, { desk = false } = {}) {
   /* ---------- the model ---------- */
 
   let world = null;
+  let resizeObs = null;
+  let unloadTimer = 0;
+  let widgetActive = desk && !isNative;
+  let inGameMode = false;
   let focused = null;
-  try {
-    world = createWorld(canvas, config, store, {
-      background: '#000000',
-      onHover: () => {},
-      onPick(target) {
-        if (!target) return;
-        if (target.kind === 'light') {
-          const grp = groupForLight(config, target.id);
-          if (grp) store.toggleLights(grp.lightIds);
-          else store.toggleLight(target.id);
-        }
-        else if (target.kind === 'ac') store.setAC(target.id, { on: !state.acs[target.id].on });
-        else if (target.kind === 'fan') store.setFan(target.id, { on: !state.fans[target.id].on });
-        else if (target.kind === 'remote' && store.remoteCfg.get(target.id)?.hasPower) store.setRemote(target.id, { on: !state.remotes[target.id].on });
-        else if (target.kind === 'room') {
-          focused = focused === target.id ? null : target.id;
-          world.focus(focused ? { kind: 'room', id: focused } : null);
-        }
-      },
-    });
-    world.setInsets(0, 0);
-    new ResizeObserver(() => world.resize()).observe(canvas);
-  } catch (error) {
-    console.error(error); // no WebGL: the island still works as a remote
+
+  function ensureWorld() {
+    if (!show3D) return null;
+    if (world) return world;
+    const canvas = h('canvas', { tabindex: -1 });
+    stage.replaceChildren(canvas);
+    try {
+      world = createWorld(canvas, config, store, {
+        background: '#000000',
+        compact: true,
+        perf,
+        onHover: () => {},
+        onPick(target) {
+          if (!target) return;
+          if (target.kind === 'light') {
+            const grp = groupForLight(config, target.id);
+            if (grp) store.toggleLights(grp.lightIds);
+            else store.toggleLight(target.id);
+          }
+          else if (target.kind === 'ac') store.setAC(target.id, { on: !state.acs[target.id].on });
+          else if (target.kind === 'fan') store.setFan(target.id, { on: !state.fans[target.id].on });
+          else if (target.kind === 'remote' && store.remoteCfg.get(target.id)?.hasPower) store.setRemote(target.id, { on: !state.remotes[target.id].on });
+          else if (target.kind === 'room') {
+            focused = focused === target.id ? null : target.id;
+            world?.focus(focused ? { kind: 'room', id: focused } : null);
+          }
+        },
+      });
+      world.setInsets(0, 0);
+      resizeObs?.disconnect();
+      resizeObs = new ResizeObserver(() => world?.resize());
+      resizeObs.observe(canvas);
+      if (window.__house) window.__house.world = world;
+    } catch (error) {
+      console.error(error); // no WebGL: the island still works as a remote
+      world = null;
+    }
+    return world;
   }
+
+  function dropWorld() {
+    clearTimeout(unloadTimer);
+    unloadTimer = 0;
+    if (!world) return;
+    resizeObs?.disconnect();
+    resizeObs = null;
+    world.dispose();
+    world = null;
+    stage.replaceChildren();
+    if (window.__house) window.__house.world = null;
+  }
+
+  if (show3D && !unloadHidden3D) ensureWorld();
 
   /* ---------- what it shows ---------- */
 
@@ -444,18 +480,27 @@ export async function bootIsland(root, { desk = false } = {}) {
     body.inert = next !== 'expanded';
     if (next === 'expanded') {
       clearTimeout(peekTimer);
+      clearTimeout(unloadTimer);
+      unloadTimer = 0;
       peek = null;
-      world?.setRunning(true);
-      // The model sweeps in and its lamps come on once the island has room for it, so
-      // the first frames of the spring do not have to wait for the 3D renderer.
-      // (With Reduce Motion the camera does not sweep: the model is simply there.)
-      if (was !== 'expanded' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        clearTimeout(introTimer);
-        introTimer = setTimeout(() => world?.intro(), 110);
+      if (!desk || (widgetActive && !inGameMode)) {
+        const w = ensureWorld();
+        w?.setRunning(true);
+        // The model sweeps in and its lamps come on once the island has room for it, so
+        // the first frames of the spring do not have to wait for the 3D renderer.
+        // (With Reduce Motion the camera does not sweep: the model is simply there.)
+        if (w && was !== 'expanded' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          clearTimeout(introTimer);
+          introTimer = setTimeout(() => world?.intro(), 110);
+        }
       }
     } else if (was === 'expanded') {
-      // Keep drawing while the island closes over the model, then rest.
+      // Keep drawing while the island closes over the model, then rest (and release VRAM).
       setTimeout(() => { if (isle.dataset.state !== 'expanded') world?.setRunning(false); }, 500);
+      if (unloadHidden3D) {
+        clearTimeout(unloadTimer);
+        unloadTimer = setTimeout(() => { if (isle.dataset.state !== 'expanded') dropWorld(); }, 8000);
+      }
       if (focused) { focused = null; world?.focus(null); }
     }
     update();
@@ -514,6 +559,30 @@ export async function bootIsland(root, { desk = false } = {}) {
   });
 
   incoming.islandState = (next) => setState(next === 'expanded' ? 'expanded' : 'collapsed');
+  incoming.widgetVisible = (visible) => {
+    if (!desk) return;
+    widgetActive = Boolean(visible);
+    if (widgetActive && !inGameMode) {
+      clearTimeout(unloadTimer);
+      unloadTimer = 0;
+      ensureWorld()?.setRunning(true);
+    } else {
+      world?.setRunning(false);
+      if (unloadHidden3D) {
+        clearTimeout(unloadTimer);
+        unloadTimer = setTimeout(() => { if (!widgetActive || inGameMode) dropWorld(); }, 8000);
+      }
+    }
+  };
+  incoming.gameMode = (active) => {
+    inGameMode = Boolean(active);
+    if (inGameMode) {
+      world?.setRunning(false);
+      if (desk || isle.dataset.state !== 'expanded') dropWorld();
+    } else if (desk && widgetActive) {
+      ensureWorld()?.setRunning(true);
+    }
+  };
   incoming.adopt = (other) => store.adopt(other);
   incoming.applyRemote = (remote) => store.applyRemote(remote);
 

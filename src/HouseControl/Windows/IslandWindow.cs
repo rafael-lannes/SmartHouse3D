@@ -25,6 +25,7 @@ internal sealed class IslandWindow : OverlayWindow
     private Rectangle _tab;       // the tab at rest, in screen pixels
     private Placement.Screen _screen;
     private DateTime? _since;     // when the pointer entered (or left) the zone that changes the state
+    private bool _wanted;         // true while the island is enabled (Show called, not Hide)
     private bool _suppressed;     // a full-screen app is in front
 
     public bool IsExpanded { get; private set; }
@@ -62,16 +63,18 @@ internal sealed class IslandWindow : OverlayWindow
 
     public void Show()
     {
+        _wanted = true;
         Place();
         if (!_suppressed) ShowWindowCore(activate: false);
         SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         SetClickThrough(!IsExpanded);
-        _pointer.Start();
+        if (!_suppressed) _pointer.Start();
         if (BootInfo.Bool("expanded") == true) SetExpanded(true);
     }
 
     public void Hide()
     {
+        _wanted = false;
         _pointer.Stop();
         SetExpanded(false);
         HideWindowCore();
@@ -82,9 +85,10 @@ internal sealed class IslandWindow : OverlayWindow
     {
         if (on == _suppressed) return;
         _suppressed = on;
-        if (!_pointer.Enabled) return; // switched off altogether
+        if (!_wanted) return; // switched off altogether
         if (on)
         {
+            _pointer.Stop();
             SetExpanded(false);
             HideWindowCore();
         }
@@ -92,6 +96,7 @@ internal sealed class IslandWindow : OverlayWindow
         {
             ShowWindowCore(activate: false);
             SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            _pointer.Start();
         }
     }
 

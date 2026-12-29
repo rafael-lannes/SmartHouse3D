@@ -164,6 +164,8 @@ html.mode-island #app { display: block; padding: 0; height: 100%; }
 .isle-power.on { background: linear-gradient(180deg, #5aa2ff, #2f7bf2); color: #fff; box-shadow: 0 4px 14px -3px rgba(61, 139, 255, 0.8); }
 
 .isle-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 286px 1fr; gap: 6px; padding: 2px 14px 14px 8px; }
+.isle.no-3d .isle-main { grid-template-columns: 1fr; padding: 2px 14px 14px 14px; }
+.isle.no-3d .isle-stage { display: none; }
 
 .isle-stage { position: relative; min-height: 0; }
 .isle-stage canvas {

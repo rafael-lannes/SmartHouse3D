@@ -59,7 +59,16 @@ internal sealed partial class App : ApplicationContext
         _tray.Show(0, false, _settings.TrayBadge, AgentLive);
         _hotKey.Pressed += () => TogglePanel(null);
         ApplyHotKey();
-        _fullscreen.Changed += full => _island?.SetSuppressed(full && _settings.IslandHideInFullscreen);
+        _fullscreen.Changed += full =>
+        {
+            _island?.SetSuppressed(full && _settings.IslandHideInFullscreen);
+            if (_settings.PerfGameMode)
+            {
+                _panel.Host.Call("gameMode", full);
+                _island?.Host.Call("gameMode", full);
+                _widget?.Host.Call("gameMode", full);
+            }
+        };
         _poll.Tick += (_, _) => Poll();
         SystemEvents();
 
@@ -179,6 +188,7 @@ internal sealed partial class App : ApplicationContext
         AddConnections(boot);
         boot["language"] = _settings.ResolvedLanguage;
         boot["languageSetting"] = _settings.Language;
+        boot["perf"] = _settings.PerfJson();
         if (_editorSection != null) boot["section"] = _editorSection;
         switch (Environment.GetEnvironmentVariable("HOUSE_OPEN_EDITOR"))
         {
@@ -196,6 +206,7 @@ internal sealed partial class App : ApplicationContext
     {
         var boot = _plans.BootPayload();
         boot["language"] = _settings.ResolvedLanguage;
+        boot["perf"] = _settings.PerfJson();
         boot["island"] = _island?.BootInfo ?? new JsonObject();
         return boot;
     }
@@ -204,6 +215,7 @@ internal sealed partial class App : ApplicationContext
     {
         var boot = _plans.BootPayload();
         boot["language"] = _settings.ResolvedLanguage;
+        boot["perf"] = _settings.PerfJson();
         boot["island"] = new JsonObject { ["desk"] = true, ["locked"] = _settings.WidgetLocked, ["notchHeight"] = 30, ["notchWidth"] = 190 };
         return boot;
     }
@@ -595,7 +607,8 @@ internal sealed partial class App : ApplicationContext
         switch (key)
         {
             case "islandEnabled":
-                if (IslandWanted) ShowIsland(); else _island?.Hide();
+                if (IslandWanted) ShowIsland();
+                else DisposeIsland();
                 break;
             case "islandRest" or "islandDisplay" or "islandPeek" or "islandWidth" or "islandAlign" or "islandOpacity":
                 if (_island != null)
@@ -608,8 +621,12 @@ internal sealed partial class App : ApplicationContext
                 _island?.SetSuppressed(_settings.IslandHideInFullscreen && _fullscreen.IsFullscreen);
                 break;
             case "widgetEnabled":
-                if (_settings.WidgetEnabled) ShowWidget(); else _widget?.Hide();
+                if (_settings.WidgetEnabled) ShowWidget();
+                else DisposeWidget();
                 SetPolling();
+                break;
+            case "perfQuality" or "perfMaxFps" or "perfUnloadHidden3D" or "perfIsland3D" or "perfGameMode":
+                ReloadAll();
                 break;
             case "widgetLocked":
                 _widget?.Host.Call("setLocked", _settings.WidgetLocked);
@@ -698,6 +715,15 @@ internal sealed partial class App : ApplicationContext
         _island.SetSuppressed(_settings.IslandHideInFullscreen && _fullscreen.IsFullscreen);
     }
 
+    private void DisposeIsland()
+    {
+        if (_island is null) return;
+        _island.Hide();
+        _island.Dispose();
+        _island = null;
+        SetPolling();
+    }
+
     private void ShowWidget()
     {
         if (_widget is null)
@@ -707,6 +733,14 @@ internal sealed partial class App : ApplicationContext
             _ = Start(_widget.InitializeAsync(), "widget");
         }
         _widget.Show();
+    }
+
+    private void DisposeWidget()
+    {
+        if (_widget is null) return;
+        _widget.Hide();
+        _widget.Dispose();
+        _widget = null;
     }
 
     // MARK: Device state

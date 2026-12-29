@@ -63,7 +63,14 @@ async function boot() {
     if (config.acs[0]) store.setAC(config.acs[0].id, { on: true, target: 23 });
   }
 
-  let world;
+  const perf = window.__HOUSE_BOOT__?.perf || {};
+  const unloadHidden3D = perf.unloadHidden3D !== false;
+  let world = null;
+  let resizeObs = null;
+  let unloadTimer = 0;
+  let panelVisible = !isNative;
+  let needsFreshCanvas = false;
+
   const panel = createPanel(app, config, store, {
     onFocus: (target) => world?.focus(target),
     onMenu: (anchor, reason) => {
@@ -74,47 +81,95 @@ async function boot() {
     },
   });
 
-  try {
-    world = createWorld(panel.canvas, config, store, {
-      onHover: panel.showTooltip,
-      onPick(target) {
-        if (!target) return;
-        if (target.kind === 'light') {
-          haptic('light');
-          const grp = groupForLight(config, target.id);
-          if (grp) store.toggleLights(grp.lightIds);
-          else store.toggleLight(target.id);
-        }
-        else if (target.kind === 'ac' || target.kind === 'fan' || target.kind === 'remote') panel.openSheet(target);
-        else if (target.kind === 'room') panel.selectRoom(target.id);
-      },
-    });
-  } catch (error) {
-    fatal('3D view failed to start', error);
-    return;
+  const applyInsets = () => {
+    if (!world) return;
+    if (isPhone) world.setInsets(50 + safeAreaTop(), 36);
+    else world.setInsets(...STAGE_INSETS);
+  };
+
+  function ensureWorld() {
+    if (world) return world;
+    const canvas = needsFreshCanvas ? panel.resetCanvas() : panel.canvas;
+    needsFreshCanvas = false;
+    try {
+      world = createWorld(canvas, config, store, {
+        perf,
+        onHover: panel.showTooltip,
+        onPick(target) {
+          if (!target) return;
+          if (target.kind === 'light') {
+            haptic('light');
+            const grp = groupForLight(config, target.id);
+            if (grp) store.toggleLights(grp.lightIds);
+            else store.toggleLight(target.id);
+          }
+          else if (target.kind === 'ac' || target.kind === 'fan' || target.kind === 'remote') panel.openSheet(target);
+          else if (target.kind === 'room') panel.selectRoom(target.id);
+        },
+      });
+    } catch (error) {
+      fatal('3D view failed to start', error);
+      return null;
+    }
+    panel.attach(world);
+    applyInsets();
+    resizeObs?.disconnect();
+    resizeObs = new ResizeObserver(() => (isPhone ? applyInsets() : world?.resize()));
+    resizeObs.observe(canvas);
+    if (window.__house) window.__house.world = world;
+    return world;
   }
 
-  panel.attach(world);
-  // On a phone the header sits lower (status bar) but is closer to the model.
-  const applyInsets = () => (isPhone ? world.setInsets(50 + safeAreaTop(), 36) : world.setInsets(...STAGE_INSETS));
-  applyInsets();
-  new ResizeObserver(() => (isPhone ? applyInsets() : world.resize())).observe(panel.canvas);
+  function dropWorld() {
+    clearTimeout(unloadTimer);
+    unloadTimer = 0;
+    if (!world) return;
+    resizeObs?.disconnect();
+    resizeObs = null;
+    world.dispose();
+    world = null;
+    needsFreshCanvas = true;
+    panel.attach(null);
+    if (window.__house) window.__house.world = null;
+  }
+
+  if (!isNative || !unloadHidden3D) {
+    if (!ensureWorld()) return;
+  } else {
+    panel.markReady();
+  }
 
   const card = app.querySelector('.card');
   // The panel slides in from the taskbar like the flyouts Windows opens from it, and fades away.
   const show = () => {
+    panelVisible = true;
+    clearTimeout(unloadTimer);
+    unloadTimer = 0;
     document.documentElement.classList.remove('leaving');
     card?.classList.remove('enter');
     void card?.offsetWidth; // restart the entrance
     card?.classList.add('enter');
-    world.setRunning(true);
-    world.intro();
+    const w = ensureWorld();
+    if (w) {
+      w.setRunning(true);
+      w.intro();
+    }
   };
   incoming.placement = (edge) => { document.documentElement.dataset.edge = edge; };
   incoming.leave = () => document.documentElement.classList.add('leaving');
-  const hide = () => { world.setRunning(false); };
+  const hide = () => {
+    panelVisible = false;
+    world?.setRunning(false);
+    if (isNative && unloadHidden3D && world) {
+      clearTimeout(unloadTimer);
+      unloadTimer = setTimeout(() => { if (!panelVisible) dropWorld(); }, 12000);
+    }
+  };
   incoming.shown = show;
   incoming.hidden = () => { hide(); panel.closeSheet(); if (panel.room !== 'all') panel.selectRoom('all'); };
+  incoming.gameMode = (active) => {
+    if (active && !panelVisible) dropWorld();
+  };
   incoming.setNotch = (x) => panel.setNotch(x);
   if (isPhone) {
     // Swiping in from the left edge goes back from a device sheet, as it does everywhere on iOS.
@@ -174,8 +229,8 @@ async function boot() {
     haptic('error');
   };
   // The loop pauses whenever the page is hidden; any sign of life resumes it.
-  const resume = () => { if (!document.hidden) world.setRunning(true); };
-  document.addEventListener('visibilitychange', () => (document.hidden ? hide() : resume()));
+  const resume = () => { if (!document.hidden && panelVisible) world?.setRunning(true); };
+  document.addEventListener('visibilitychange', () => (document.hidden ? world?.setRunning(false) : resume()));
   for (const type of ['focus', 'pageshow', 'pointermove', 'pointerdown']) window.addEventListener(type, resume, { passive: true });
 
   function planMenu(anchor) {
