@@ -19,7 +19,7 @@
     <Company>Rafael Lannes</Company>
     <Copyright>Copyright © 2026 0xProbability; modifications © 2026 Rafael Lannes</Copyright>
     <Description>Control your smart home from a live 3D model in the Windows system tray.</Description>
-    <Version>1.1.5</Version>
+    <Version>1.0.0</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <!-- WebView2's package also carries its WPF control, whose WindowsBase reference is never loaded here. -->

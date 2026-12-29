@@ -1,9 +1,8 @@
 name: Release
 
-# Push a tag like v1.0.0 and this builds the installers and portable zips for x64 and arm64 on a
-# GitHub Windows runner, from the tagged commit, and opens a draft release with them, their
-# SHA-256 and the tag's section of CHANGELOG.md as notes. Check the draft, then publish it.
-# Run it by hand from the Actions tab to get the same files as a workflow artifact, without a release.
+# Push a tag like v1.0 (or v1.0.0) and this builds the portable x64 zip on a
+# GitHub Windows runner from the tagged commit and publishes the GitHub Release
+# with its SHA-256 and the tag's section of CHANGELOG.md as release notes.
 on:
   push:
     tags: ['v*']
@@ -30,30 +29,23 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      - name: Inno Setup
-        shell: pwsh
-        run: |
-          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
-
       - name: Version
         id: version
         shell: pwsh
         run: |
           $tag = "${{ github.ref_name }}"
-          $version = if ($tag -match '^v(\d+\.\d+\.\d+)$') { $Matches[1] } else { ([xml](Get-Content src/HouseControl/HouseControl.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1 }
+          $version = if ($tag -match '^v(\d+\.\d+(?:\.\d+)?)$') { $Matches[1] } else { ([xml](Get-Content src/HouseControl/HouseControl.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1 }
           "version=$version" >> $env:GITHUB_OUTPUT
 
-      - name: Build
+      - name: Build portable x64
         shell: pwsh
-        run: ./scripts/build.ps1 -Version ${{ steps.version.outputs.version }}
+        run: ./scripts/build.ps1 -Arch x64 -SkipInstaller -Version ${{ steps.version.outputs.version }}
 
       - name: Attest build provenance
-        # Free accounts get attestations for public repositories only.
         continue-on-error: true
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
-            dist/*.exe
             dist/*.zip
 
       - name: Release notes
@@ -62,21 +54,19 @@ jobs:
           $version = "${{ steps.version.outputs.version }}"
           $text = Get-Content CHANGELOG.md -Raw
           $match = [regex]::Match($text, "(?ms)^## $([regex]::Escape($version))\b[^\n]*\n(.*?)(?=^## |\z)")
-          $notes = if ($match.Success) { $match.Groups[1].Value.Trim() } else { "House Control $version for Windows." }
-          # GitHub shows every line break of release notes: join the lines CHANGELOG.md wraps.
-          $notes = [regex]::Replace($notes, "\r?\n[ ]{2,}", " ")
+          $notes = if ($match.Success) { $match.Groups[1].Value.Trim() } else { "SmartHouse3D $version (Portable) for Windows." }
           Set-Content -Path release-notes.md -Value $notes -Encoding utf8
 
       - uses: actions/upload-artifact@v4
         with:
-          name: HouseControl-${{ steps.version.outputs.version }}
+          name: SmartHouse3D-${{ steps.version.outputs.version }}-portable
           path: dist/*
 
-      - name: Draft release
+      - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          draft: true
-          name: House Control ${{ steps.version.outputs.version }} for Windows
+          draft: false
+          name: SmartHouse3D v${{ steps.version.outputs.version }} (Portable)
           body_path: release-notes.md
           files: dist/*

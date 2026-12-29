@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.0 — 2026-12-29
+
+First portable release of **SmartHouse3D**, forked from [0xProbabillity/house-control-windows](https://github.com/0xProbabillity/house-control-windows) **v1.1.5** (MIT License).
+
+### Changes since upstream House Control v1.1.5 (English)
+
+- **Rebrand & App Icon:** Renamed to **SmartHouse3D** (`SmartHouse3D.exe`) with a new holographic 3D icon across the Windows system tray, taskbar, panel header, island/widget, settings, and editor (existing user data in `%APPDATA%\HouseControl` is preserved).
+- **Smart Life IR/RF & DIY Support (Tap-to-Run Scenes):** Added support for listing and triggering Smart Life Tap-to-Run scenes via the existing QR login (no paid Tuya developer project needed), enabling control of IR/RF universal blasters (`wnykq`, `infrared_diy`, `rf_fan_light`) with queued multi-step dispatch and raw DP command support.
+- **Window Air Conditioner (`style: "window"`):** Added a dedicated 3D window AC model embedded in the wall, plus DIY IR/RF button mapping (`Power`, `Temp +`, `Temp -`, `Mode`, `Fan`) and local state tracking.
+- **Ceiling Fan (`fans`) with 1 or more Smart Bulbs:** Added an animated 3D ceiling fan with smooth speed ramp, ventilation/exhaust rotation, speed level tracking (`1..N`), and support for linking 1 or more smart bulbs whose real RGB/Kelvin color illuminates the fan dome.
+- **Universal IR/RF / DIY Remote (`remotes`):** Added a 3D IR/RF blaster puck and full remote-control sheet with Power tracking, configurable level tracker (`-` / `+` stepper and slider), custom button grid, and an **"Adjust state without sending IR/RF"** calibration toggle.
+- **New 3D Furniture & 2D Grid Resizing:** Added Single bed, Wall picture frame with custom image upload, L-shaped wardrobe, Stacked dual-monitor setup desk, Gaming desk, Pegboard with gamepads, Double roller curtain/blind, Wall shelf, Mirror, and Beanbag — plus drag-to-resize corner handles for all furniture directly on the 2D floor plan.
+- **Bilingual Interface (`en` / `pt-BR`):** Full English and Brazilian Portuguese translation across Settings, Tray Panel, Island/Widget, Editor, Windows Tray Menu, and Jump List, switchable live in **Settings → General → Language**.
+- **Island & Desktop Widget Alignment + Fixes:** Added top-left, centered, and top-right positioning for the **Island** and alignment presets (`top-left`, `top-center`, `top-right`, `center`) for the **Desktop Widget**; fixed duplicate fan cards in the island/widget and removed the literal `"null"` label in Island Tab mode.
+
+### Mudanças a partir da versão 1.1.5 do projeto original (Português)
+
+- **Novo nome e ícone:** Renomeado para **SmartHouse3D** (`SmartHouse3D.exe`) com novo ícone 3D holográfico no System Tray, barra de tarefas, painel, ilha/widget, configurações e editor (mantendo os dados salvos em `%APPDATA%\HouseControl`).
+- **Suporte a dispositivos IR/RF e DIY (cenas *Tap-to-Run* Smart Life):** Listagem e disparo de cenas *Tap-to-Run* usando o login QR do Smart Life (sem precisar de projeto pago na Tuya Cloud), permitindo controlar blasters IR/RF (`wnykq`, `infrared_diy`, `rf_fan_light`) com fila de comandos espaçados e suporte a comandos DP diretos.
+- **Ar-condicionado de janela (`style: "window"`):** Modelo 3D próprio embutido na parede, mapeamento de botões IR/RF DIY (`Liga/Desliga`, `Temp +`, `Temp -`, `Modo`, `Fan`) e rastreamento local de estado.
+- **Ventilador de teto (`fans`) com 1 ou mais lâmpadas smart:** Ventilador 3D animado com velocidades rastreadas (`1..N`), modo ventilação/exaustor e vinculação de 1 ou mais lâmpadas smart cuja cor e brilho reais iluminam o globo do ventilador.
+- **Controle Universal IR/RF / DIY (`remotes`):** Modelo 3D de hub IR/RF e controle remoto completo com Power rastreado, barra de nível (`-` / `+` e slider configurável), grade de botões customizados e switch **"Ajustar estado sem enviar IR/RF"** para calibrar o estado localmente.
+- **Novos móveis 3D e redimensionamento no grid 2D:** Cama de solteiro, quadro com upload de imagem, armário em L, mesa setup com monitores empilhados, mesa gamer, pegboard com controles, cortina/persiana rolô, prateleira de parede, espelho e puff — todos redimensionáveis arrastando o canto no grid 2D.
+- **Interface bilíngue (`pt-BR` / `en`):** Tradução completa em Português (Brasil) e Inglês com troca ao vivo em **Configurações → Geral → Idioma**.
+- **Posicionamento da Ilha e Widget + correções:** Opções de posicionamento no canto superior esquerdo, centralizado e superior direito para a **Ilha** e alinhamentos para o **Widget da área de trabalho**; correção de ventiladores duplicados no widget/ilha e do texto `"null"` no modo Aba da Ilha.
+
+### How to run (Portable) / Como usar (Portátil)
+1. Download `SmartHouse3D-1.0-win-x64.zip`.
+2. Extract anywhere and run `SmartHouse3D.exe` (requires Microsoft Edge WebView2 Runtime, pre-installed on Windows 11 and updated Windows 10).
+
 ## 1.1.5 — 2026-10-24
 
 - **Pair Phone.** iPhones and Android phones pair with the PC alike, so the tray menu, the pairing window and
