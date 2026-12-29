@@ -11,7 +11,36 @@ export function h(spec, props, ...children) {
   }
   for (const [k, v] of Object.entries(props || {})) {
     if (v == null || v === false) continue;
-    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    if (k === 'onrightclick') {
+      // WebView2 composition windows forward RightButtonDown/Up via SendMouseInput without
+      // synthesizing DOM `contextmenu`, so listen to button-2 mousedown/mouseup as well.
+      let armed = false;
+      let firedAt = 0;
+      const fire = (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        firedAt = performance.now();
+        v(ev);
+      };
+      el.addEventListener('mousedown', (ev) => {
+        if (ev.button !== 2) return;
+        ev.stopPropagation();
+        armed = true;
+      });
+      el.addEventListener('mouseleave', () => { armed = false; });
+      el.addEventListener('mouseup', (ev) => {
+        if (ev.button !== 2) return;
+        const wasArmed = armed;
+        armed = false;
+        if (!wasArmed) return;
+        fire(ev);
+      });
+      el.addEventListener('contextmenu', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (performance.now() - firedAt > 300) fire(ev);
+      });
+    } else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'style') Object.assign(el.style, v);
     else if (k === 'vars') for (const [name, val] of Object.entries(v)) el.style.setProperty(name, val);
     else el.setAttribute(k, v === true ? '' : v);

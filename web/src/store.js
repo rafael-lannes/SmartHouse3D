@@ -1,4 +1,5 @@
 import { post, call, isNative } from './bridge.js';
+import { isStatelessAC } from './config.js';
 
 const STORAGE_KEY = 'house-control:state:v1';
 
@@ -30,13 +31,13 @@ function defaultRemote(cfg) {
 }
 
 function hasIrButtons(cfg) {
-  const b = cfg?.irButtons;
-  return Boolean(b && Object.values(b).some((a) => a && a.type && a.type !== 'simulated'));
+  return isStatelessAC(cfg);
 }
 
 export function createStore(config) {
   const listeners = new Set();
   const lightCfg = new Map(config.lights.map((l) => [l.id, l]));
+  const lightGroupCfg = new Map((config.lightGroups || []).map((g) => [g.id, g]));
   const acCfg = new Map(config.acs.map((a) => [a.id, a]));
   const fanCfg = new Map((config.fans || []).map((f) => [f.id, f]));
   const remoteCfg = new Map((config.remotes || []).map((r) => [r.id, r]));
@@ -48,15 +49,33 @@ export function createStore(config) {
   for (const r of config.remotes || []) state.remotes[r.id] = defaultRemote(r);
   // What each real AC can do, as reported by the native side. A simulated AC can do everything.
   const features = {};
+  // IR/RF stateless devices whose restored state may be stale since the PC was last on.
+  const unconfirmed = new Set();
 
   let restored = false;
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
     if (saved && saved.home === config.name) {
       for (const [id, s] of Object.entries(saved.lights || {})) if (state.lights[id]) Object.assign(state.lights[id], s);
-      for (const [id, s] of Object.entries(saved.acs || {})) if (state.acs[id]) Object.assign(state.acs[id], s);
-      for (const [id, s] of Object.entries(saved.fans || {})) if (state.fans[id]) Object.assign(state.fans[id], s);
-      for (const [id, s] of Object.entries(saved.remotes || {})) if (state.remotes[id]) Object.assign(state.remotes[id], s);
+      for (const [id, s] of Object.entries(saved.acs || {})) {
+        if (state.acs[id]) {
+          Object.assign(state.acs[id], s);
+          if (hasIrButtons(acCfg.get(id))) unconfirmed.add(id);
+        }
+      }
+      for (const [id, s] of Object.entries(saved.fans || {})) {
+        if (state.fans[id]) {
+          Object.assign(state.fans[id], s);
+          unconfirmed.add(id);
+        }
+      }
+      for (const [id, s] of Object.entries(saved.remotes || {})) {
+        if (state.remotes[id]) {
+          Object.assign(state.remotes[id], s);
+          const cfg = remoteCfg.get(id);
+          if (cfg?.hasPower || cfg?.track?.enabled) unconfirmed.add(id);
+        }
+      }
       for (const [id, f] of Object.entries(saved.features || {})) if (state.acs[id]) features[id] = f;
       state.scene = saved.scene || null;
       restored = true;
@@ -86,6 +105,7 @@ export function createStore(config) {
           acs: state.acs,
           fans: state.fans,
           remotes: state.remotes,
+          unconfirmed: [...unconfirmed],
           scene: state.scene,
           source: change.source ?? store.source ?? null,
         });
@@ -304,6 +324,7 @@ export function createStore(config) {
     config,
     restored,
     lightCfg,
+    lightGroupCfg,
     acCfg,
     fanCfg,
     remoteCfg,
@@ -325,6 +346,17 @@ export function createStore(config) {
     },
     toggleLight(id) { store.setLight(id, { on: !state.lights[id].on }); },
 
+    setLights(ids, patch) {
+      let any = false;
+      for (const id of ids) any = writeLight(id, patch) || any;
+      if (any) { state.scene = null; emit({ type: 'bulk' }); }
+    },
+
+    toggleLights(ids) {
+      const anyOn = ids.some((id) => state.lights[id]?.on);
+      store.setLights(ids, { on: !anyOn });
+    },
+
     setAllLights(on) {
       let any = false;
       for (const id of Object.keys(state.lights)) any = writeLight(id, { on }) || any;
@@ -332,15 +364,26 @@ export function createStore(config) {
     },
 
     setAC(id, patch, opts = {}) {
-      if (writeAC(id, patch, opts)) emit({ type: 'ac', id });
+      const wasUnconfirmed = unconfirmed.delete(id);
+      if (writeAC(id, patch, opts) || wasUnconfirmed) emit({ type: 'ac', id });
     },
 
     setFan(id, patch, opts = {}) {
-      if (writeFan(id, patch, opts)) emit({ type: 'fan', id });
+      const wasUnconfirmed = unconfirmed.delete(id);
+      if (writeFan(id, patch, opts) || wasUnconfirmed) emit({ type: 'fan', id });
     },
 
     setRemote(id, patch, opts = {}) {
-      if (writeRemote(id, patch, opts)) emit({ type: 'remote', id });
+      const wasUnconfirmed = unconfirmed.delete(id);
+      if (writeRemote(id, patch, opts) || wasUnconfirmed) emit({ type: 'remote', id });
+    },
+
+    isUnconfirmed(id) {
+      return unconfirmed.has(id);
+    },
+
+    confirm(id) {
+      if (unconfirmed.delete(id)) emit({ type: 'bulk' });
     },
 
     pressRemoteButton(id, buttonId) {
@@ -376,7 +419,7 @@ export function createStore(config) {
     },
 
     /** Reports the state again, for a view that has only just started. */
-    share() { post('state', { lights: state.lights, acs: state.acs, fans: state.fans, remotes: state.remotes, scene: state.scene }); },
+    share() { post('state', { lights: state.lights, acs: state.acs, fans: state.fans, remotes: state.remotes, unconfirmed: [...unconfirmed], scene: state.scene }); },
 
     // The state of another view of this home (see emit). Nothing goes to the devices:
     // the view where the change was made has already sent it.
@@ -386,6 +429,12 @@ export function createStore(config) {
       for (const [id, s] of Object.entries(other.acs || {})) any = writeAC(id, s, { remote: true }) || any;
       for (const [id, s] of Object.entries(other.fans || {})) any = writeFan(id, s, { remote: true }) || any;
       for (const [id, s] of Object.entries(other.remotes || {})) any = writeRemote(id, s, { remote: true }) || any;
+      if (Array.isArray(other.unconfirmed)) {
+        const prev = [...unconfirmed].sort().join('|');
+        unconfirmed.clear();
+        for (const id of other.unconfirmed) unconfirmed.add(id);
+        if ([...unconfirmed].sort().join('|') !== prev) any = true;
+      }
       const scene = other.scene ?? null;
       if (scene !== state.scene) { state.scene = scene; any = true; }
       if (any) emit({ type: 'bulk', remote: true, adopted: true, source: other.source || null });

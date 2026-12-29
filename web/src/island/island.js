@@ -3,7 +3,7 @@
 // with scenes and devices; when something changes elsewhere it peeks out to say so.
 import './island.css';
 import * as THREE from 'three';
-import { loadConfig } from '../config.js';
+import { loadConfig, isStatelessAC, includeInAllOff, hiddenGroupedLightIds, groupForLight } from '../config.js';
 import { createStore } from '../store.js';
 import { createWorld } from '../three/world.js';
 import { h, clamp } from '../ui/dom.js';
@@ -90,14 +90,25 @@ export async function bootIsland(root, { desk = false } = {}) {
     const sub = h('div.chip-sub');
     const value = h('span.chip-value');
     const bubble = h('span.chip-bubble');
-    const step = (d) => (e) => { e.stopPropagation(); store.setAC(cfg.id, { on: true, target: state.acs[cfg.id].target + d }); };
+    const diyIr = isStatelessAC(cfg);
+    const syncDot = diyIr ? h('i.unconfirmed-dot', { title: L('Right-click Power to sync state without sending IR', 'Botão direito no Power: sincronizar estado sem enviar IR') }) : null;
+    const step = (d, silent = false) => (e) => {
+      e.stopPropagation();
+      if (silent) e.preventDefault();
+      store.setAC(cfg.id, silent ? { target: state.acs[cfg.id].target + d } : { on: true, target: state.acs[cfg.id].target + d }, { silent });
+    };
     const el = h('div.chip.ac',
       bubble,
-      h('div.chip-text', h('div.chip-name', cfg.name), sub),
-      h('button.chip-step', { 'aria-label': 'Cooler', onclick: step(-1) }, icon('minus', 13, 2.4)),
+      h('div.chip-text', h('div.chip-name', cfg.name, syncDot), sub),
+      h('button.chip-step', { 'aria-label': 'Cooler', onclick: step(-1), onrightclick: diyIr ? step(-1, true) : null }, icon('minus', 13, 2.4)),
       value,
-      h('button.chip-step', { 'aria-label': 'Warmer', onclick: step(1) }, icon('plus', 13, 2.4)),
-      h('button.chip-power', { 'aria-label': `${cfg.name} power`, onclick: () => store.setAC(cfg.id, { on: !state.acs[cfg.id].on }) }, icon('power', 13, 2.4)));
+      h('button.chip-step', { 'aria-label': 'Warmer', onclick: step(1), onrightclick: diyIr ? step(1, true) : null }, icon('plus', 13, 2.4)),
+      h('button.chip-power', {
+        title: diyIr ? L('Click: power · Right-click: sync state', 'Clique: ligar/desligar · Botão direito: sincronizar sem enviar IR') : null,
+        'aria-label': `${cfg.name} power`,
+        onclick: () => store.setAC(cfg.id, { on: !state.acs[cfg.id].on }),
+        onrightclick: diyIr ? () => { store.setAC(cfg.id, { on: !state.acs[cfg.id].on }, { silent: true }); } : null,
+      }, icon('power', 13, 2.4)));
     let shownMode = null;
     list.append(el);
     rows.push(() => {
@@ -105,6 +116,7 @@ export async function bootIsland(root, { desk = false } = {}) {
       el.classList.toggle('on', s.on);
       el.classList.toggle('idle', s.on && s.idle);
       el.style.setProperty('--c', MODE_COLORS[s.mode]);
+      if (syncDot) syncDot.hidden = !store.isUnconfirmed(cfg.id);
       if (shownMode !== s.mode) { bubble.replaceChildren(icon(s.mode, 15)); shownMode = s.mode; }
       value.textContent = `${s.target}°`;
       const modes = MODE_LABEL();
@@ -115,7 +127,12 @@ export async function bootIsland(root, { desk = false } = {}) {
   for (const cfg of config.fans || []) {
     const sub = h('div.chip-sub');
     const value = cfg.levels > 1 ? h('span.chip-value') : null;
-    const step = (d) => (e) => { e.stopPropagation(); store.setFan(cfg.id, { on: true, speed: state.fans[cfg.id].speed + d }); };
+    const syncDot = h('i.unconfirmed-dot', { title: L('Right-click Power to sync state without sending IR/RF', 'Botão direito no Power: sincronizar estado sem enviar IR/RF') });
+    const step = (d, silent = false) => (e) => {
+      e.stopPropagation();
+      if (silent) e.preventDefault();
+      store.setFan(cfg.id, silent ? { speed: state.fans[cfg.id].speed + d } : { on: true, speed: state.fans[cfg.id].speed + d }, { silent });
+    };
     const hasSmartLights = (cfg.lightIds?.length || 0) > 0;
     const showLight = hasSmartLights || cfg.hasLight;
     const toggleFanLight = (e) => {
@@ -132,12 +149,17 @@ export async function bootIsland(root, { desk = false } = {}) {
       : null;
     const el = h('div.chip.ac',
       h('span.chip-bubble', icon('fan', 15)),
-      h('div.chip-text', h('div.chip-name', cfg.name), sub),
-      cfg.levels > 1 ? h('button.chip-step', { 'aria-label': 'Slower', onclick: step(-1) }, icon('minus', 13, 2.4)) : null,
+      h('div.chip-text', h('div.chip-name', cfg.name, syncDot), sub),
+      cfg.levels > 1 ? h('button.chip-step', { 'aria-label': 'Slower', onclick: step(-1), onrightclick: step(-1, true) }, icon('minus', 13, 2.4)) : null,
       value,
-      cfg.levels > 1 ? h('button.chip-step', { 'aria-label': 'Faster', onclick: step(1) }, icon('plus', 13, 2.4)) : null,
+      cfg.levels > 1 ? h('button.chip-step', { 'aria-label': 'Faster', onclick: step(1), onrightclick: step(1, true) }, icon('plus', 13, 2.4)) : null,
       lightBtn,
-      h('button.chip-power', { 'aria-label': `${cfg.name} power`, onclick: () => store.setFan(cfg.id, { on: !state.fans[cfg.id].on }) }, icon('power', 13, 2.4)));
+      h('button.chip-power', {
+        title: L('Click: power · Right-click: sync state', 'Clique: ligar/desligar · Botão direito: sincronizar sem enviar IR/RF'),
+        'aria-label': `${cfg.name} power`,
+        onclick: () => store.setFan(cfg.id, { on: !state.fans[cfg.id].on }),
+        onrightclick: () => { store.setFan(cfg.id, { on: !state.fans[cfg.id].on }, { silent: true }); },
+      }, icon('power', 13, 2.4)));
     list.append(el);
     rows.push(() => {
       const s = state.fans[cfg.id];
@@ -145,6 +167,7 @@ export async function bootIsland(root, { desk = false } = {}) {
       const lightActive = hasSmartLights ? smartOn > 0 : s.lightOn;
       el.classList.toggle('on', s.on);
       el.style.setProperty('--c', '#4fd8d8');
+      syncDot.hidden = !store.isUnconfirmed(cfg.id);
       if (value) value.textContent = `${s.speed}/${cfg.levels}`;
       if (lightBtn) lightBtn.style.color = lightActive ? '#ffd480' : '';
       const speedText = !s.on ? L('Off', 'Desligado') : (cfg.levels > 1 ? `${L('Speed', 'Vel')} ${s.speed}/${cfg.levels}` : L('On', 'Ligado'));
@@ -156,25 +179,108 @@ export async function bootIsland(root, { desk = false } = {}) {
   for (const cfg of config.remotes || []) {
     const sub = h('div.chip-sub');
     const value = cfg.track.enabled ? h('span.chip-value') : null;
-    const step = (d) => (e) => { e.stopPropagation(); store.setRemote(cfg.id, { level: state.remotes[cfg.id].level + d * cfg.track.step }); };
+    const syncDot = (cfg.hasPower || cfg.track.enabled)
+      ? h('i.unconfirmed-dot', { title: L('Right-click Power to sync state without sending IR/RF', 'Botão direito no Power: sincronizar estado sem enviar IR/RF') })
+      : null;
+    const step = (d, silent = false) => (e) => {
+      e.stopPropagation();
+      if (silent) e.preventDefault();
+      store.setRemote(cfg.id, { level: state.remotes[cfg.id].level + d * cfg.track.step }, { silent });
+    };
     const el = h('div.chip.ac',
       h('span.chip-bubble', icon(cfg.icon || 'remote', 15)),
-      h('div.chip-text', h('div.chip-name', cfg.name), sub),
-      cfg.track.enabled ? h('button.chip-step', { 'aria-label': 'Down', onclick: step(-1) }, icon('minus', 13, 2.4)) : null,
+      h('div.chip-text', h('div.chip-name', cfg.name, syncDot), sub),
+      cfg.track.enabled ? h('button.chip-step', { 'aria-label': 'Down', onclick: step(-1), onrightclick: step(-1, true) }, icon('minus', 13, 2.4)) : null,
       value,
-      cfg.track.enabled ? h('button.chip-step', { 'aria-label': 'Up', onclick: step(1) }, icon('plus', 13, 2.4)) : null,
-      cfg.hasPower ? h('button.chip-power', { 'aria-label': `${cfg.name} power`, onclick: () => store.setRemote(cfg.id, { on: !state.remotes[cfg.id].on }) }, icon('power', 13, 2.4)) : null);
+      cfg.track.enabled ? h('button.chip-step', { 'aria-label': 'Up', onclick: step(1), onrightclick: step(1, true) }, icon('plus', 13, 2.4)) : null,
+      cfg.hasPower ? h('button.chip-power', {
+        title: L('Click: power · Right-click: sync state', 'Clique: ligar/desligar · Botão direito: sincronizar sem enviar IR/RF'),
+        'aria-label': `${cfg.name} power`,
+        onclick: () => store.setRemote(cfg.id, { on: !state.remotes[cfg.id].on }),
+        onrightclick: () => { store.setRemote(cfg.id, { on: !state.remotes[cfg.id].on }, { silent: true }); },
+      }, icon('power', 13, 2.4)) : null);
     list.append(el);
     rows.push(() => {
       const s = state.remotes[cfg.id];
       el.classList.toggle('on', cfg.hasPower ? s.on : false);
       el.style.setProperty('--c', '#6ea8ff');
+      if (syncDot) syncDot.hidden = !store.isUnconfirmed(cfg.id);
       if (value) value.textContent = `${s.level}${cfg.track.unit}`;
       sub.textContent = `${cfg.hasPower ? (s.on ? L('On', 'Ligado') : L('Off', 'Desligado')) : 'IR/RF'} · ${roomName.get(cfg.room)}`;
     });
   }
 
+  const hiddenLights = hiddenGroupedLightIds(config);
+
+  function groupSummary(ids) {
+    const members = ids.map((id) => state.lights[id]).filter(Boolean);
+    const onMembers = members.filter((m) => m.on);
+    const active = onMembers.length ? onMembers : members;
+    const brightness = active.length ? active.reduce((a, m) => a + m.brightness, 0) / active.length : 0.8;
+    const temp = active.length ? Math.round((active.reduce((a, m) => a + m.temp, 0) / active.length) / 100) * 100 : 3000;
+    const colored = active.find((m) => m.color);
+    return {
+      total: members.length,
+      onCount: onMembers.length,
+      anyOn: onMembers.length > 0,
+      brightness,
+      temp,
+      color: colored ? colored.color : null,
+    };
+  }
+
+  for (const cfg of config.lightGroups || []) {
+    if (!cfg.lightIds.length) continue;
+    const dimmable = cfg.capabilities.includes('brightness');
+    const sub = h('div.chip-sub');
+    const el = h(`div.chip.light${dimmable ? '.dimmable' : ''}`, { role: 'button', 'aria-label': cfg.name },
+      h('span.chip-bubble', icon('group', 14)),
+      h('div.chip-text', h('div.chip-name', cfg.name), sub),
+      h('i.chip-level'));
+    let gesture = null;
+    el.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0) return;
+      el.setPointerCapture(ev.pointerId);
+      const g = groupSummary(cfg.lightIds);
+      gesture = { x: ev.clientX, start: g.anyOn ? g.brightness : 0, moved: false };
+      el.classList.add('pressed');
+    });
+    el.addEventListener('pointermove', (ev) => {
+      if (!gesture) return;
+      const dx = ev.clientX - gesture.x;
+      if (!gesture.moved && dimmable && Math.abs(dx) > 5) gesture.moved = true;
+      if (gesture.moved) {
+        const b = clamp(gesture.start + dx / el.clientWidth, 0, 1);
+        store.setLights(cfg.lightIds, b < 0.04 ? { on: false } : { on: true, brightness: b });
+      }
+    });
+    const finish = (ev) => {
+      if (!gesture) return;
+      const tapped = !gesture.moved && ev.type === 'pointerup';
+      gesture = null;
+      el.classList.remove('pressed');
+      if (tapped) {
+        for (const id of cfg.lightIds) world?.lights.get(id)?.bump();
+        store.toggleLights(cfg.lightIds);
+      }
+    };
+    el.addEventListener('pointerup', finish);
+    el.addEventListener('pointercancel', finish);
+    list.append(el);
+    rows.push(() => {
+      const g = groupSummary(cfg.lightIds);
+      el.classList.toggle('on', g.anyOn);
+      el.style.setProperty('--c', css(lightColor({ on: g.anyOn, brightness: g.brightness, temp: g.temp, color: g.color }, tmp)));
+      el.style.setProperty('--level', g.anyOn ? String(g.brightness) : '0');
+      const status = !g.anyOn
+        ? L(`${g.total} off`, `${g.total} apagadas`)
+        : (dimmable ? `${Math.round(g.brightness * 100)}% · ${g.onCount}/${g.total}` : `${g.onCount}/${g.total} ${L('on', 'acesas')}`);
+      sub.textContent = `${status} · ${roomName.get(cfg.room)}`;
+    });
+  }
+
   for (const cfg of config.lights) {
+    if (hiddenLights.has(cfg.id)) continue;
     const dimmable = cfg.capabilities.includes('brightness');
     const sub = h('div.chip-sub');
     const el = h(`div.chip.light${dimmable ? '.dimmable' : ''}`, { role: 'button', 'aria-label': cfg.name },
@@ -225,12 +331,19 @@ export async function bootIsland(root, { desk = false } = {}) {
 
   function toggleEverything() {
     const anyOn = Object.values(state.lights).some((l) => l.on)
-      || Object.values(state.acs).some((a) => a.on)
-      || Object.values(state.fans).some((f) => f.on || f.lightOn);
+      || config.acs.some((a) => includeInAllOff('ac', a) && state.acs[a.id]?.on)
+      || (config.fans || []).some((f) => (includeInAllOff('fan', f) && state.fans[f.id]?.on) || state.fans[f.id]?.lightOn)
+      || (config.remotes || []).some((r) => includeInAllOff('remote', r) && state.remotes[r.id]?.on);
     if (anyOn) {
       store.setAllLights(false);
-      for (const id of Object.keys(state.acs)) store.setAC(id, { on: false });
-      for (const id of Object.keys(state.fans)) store.setFan(id, { on: false, lightOn: false });
+      for (const a of config.acs) if (includeInAllOff('ac', a)) store.setAC(a.id, { on: false });
+      for (const f of config.fans || []) {
+        const patch = {};
+        if (includeInAllOff('fan', f)) patch.on = false;
+        if (f.hasLight && !(f.lightIds?.length)) patch.lightOn = false;
+        if (Object.keys(patch).length) store.setFan(f.id, patch);
+      }
+      for (const r of config.remotes || []) if (r.hasPower && includeInAllOff('remote', r)) store.setRemote(r.id, { on: false });
     } else {
       store.setAllLights(true);
     }
@@ -246,7 +359,11 @@ export async function bootIsland(root, { desk = false } = {}) {
       onHover: () => {},
       onPick(target) {
         if (!target) return;
-        if (target.kind === 'light') store.toggleLight(target.id);
+        if (target.kind === 'light') {
+          const grp = groupForLight(config, target.id);
+          if (grp) store.toggleLights(grp.lightIds);
+          else store.toggleLight(target.id);
+        }
         else if (target.kind === 'ac') store.setAC(target.id, { on: !state.acs[target.id].on });
         else if (target.kind === 'fan') store.setFan(target.id, { on: !state.fans[target.id].on });
         else if (target.kind === 'remote' && store.remoteCfg.get(target.id)?.hasPower) store.setRemote(target.id, { on: !state.remotes[target.id].on });

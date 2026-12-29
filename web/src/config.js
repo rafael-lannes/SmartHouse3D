@@ -24,6 +24,43 @@ export function linkOf(d) {
 
 export const isLinked = (d) => Boolean(linkOf(d));
 
+export function isActionSet(action) {
+  return Boolean(action && action.type && action.type !== 'simulated');
+}
+
+export function isStatelessAC(cfg) {
+  return Boolean(cfg?.irButtons && Object.values(cfg.irButtons).some(isActionSet));
+}
+
+export function isToggleOnlyPower(kind, cfg) {
+  if (!cfg) return false;
+  if (kind === 'ac') return isStatelessAC(cfg) && isActionSet(cfg.irButtons?.powerToggle) && !isActionSet(cfg.irButtons?.powerOff);
+  if (kind === 'fan') return isActionSet(cfg.actions?.power) && !isActionSet(cfg.actions?.powerOff);
+  if (kind === 'remote') return Boolean(cfg.hasPower) && isActionSet(cfg.powerActions?.toggle) && !isActionSet(cfg.powerActions?.off);
+  return false;
+}
+
+export function includeInAllOff(kind, cfg) {
+  if (typeof cfg?.includeInAllOff === 'boolean') return cfg.includeInAllOff;
+  return !isToggleOnlyPower(kind, cfg);
+}
+
+/** Light ids that are collapsed into at least one active light group with hideMembers=true. */
+export function hiddenGroupedLightIds(config) {
+  const hidden = new Set();
+  for (const g of config.lightGroups || []) {
+    if (g.hideMembers && g.lightIds.length > 0) {
+      for (const id of g.lightIds) hidden.add(id);
+    }
+  }
+  return hidden;
+}
+
+/** Returns the first active hidden-member group containing a light (used for 3D lamp clicks). */
+export function groupForLight(config, lightId) {
+  return (config.lightGroups || []).find((g) => g.hideMembers && g.lightIds.includes(lightId)) || null;
+}
+
 /** The platforms House Control can link to, in the order the editor lists them. */
 export const SERVICES = {
   smartlife: { name: 'Smart Life', short: 'Smart Life' },
@@ -176,6 +213,25 @@ export function normalize(raw) {
     };
   });
 
+  const lightGroups = (raw.lightGroups || []).map((g) => {
+    unique(g.id, 'A light group');
+    const lightIds = [...new Set((Array.isArray(g.lightIds) ? g.lightIds : []).filter((id) => lightMap.has(id)))];
+    const fallbackRoom = lightIds.length ? lightMap.get(lightIds[0]).room : rooms[0].id;
+    const room = roomIds.has(g.room) ? g.room : fallbackRoom;
+    const capSet = new Set();
+    for (const lid of lightIds) {
+      for (const c of lightMap.get(lid).capabilities) capSet.add(c);
+    }
+    return {
+      ...g,
+      name: g.name || g.id,
+      room,
+      lightIds,
+      hideMembers: g.hideMembers !== false,
+      capabilities: [...capSet],
+    };
+  });
+
   const scenes = (raw.scenes || []).map((s) => {
     need(typeof s.id === 'string' && s.id, 'A scene is missing an "id"');
     return { id: s.id, name: s.name || s.id, icon: s.icon || 'sun', lights: s.lights || {}, acs: s.acs || {} };
@@ -196,6 +252,7 @@ export function normalize(raw) {
     openings,
     furniture: raw.furniture || [],
     lights,
+    lightGroups,
     acs,
     fans,
     remotes,

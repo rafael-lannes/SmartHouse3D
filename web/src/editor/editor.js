@@ -3,7 +3,7 @@
 // real devices. On a phone the same pieces are laid out for a finger: the plan fills the
 // screen, the inspector is a sheet from the bottom, pinch zooms and drag pans.
 import './editor.css';
-import { normalize, loadRawConfig, LIGHT_KINDS, AC_KINDS, REMOTE_ICONS, FLOOR_KINDS, isLinked } from '../config.js';
+import { normalize, loadRawConfig, LIGHT_KINDS, AC_KINDS, REMOTE_ICONS, FLOOR_KINDS, isLinked, includeInAllOff } from '../config.js';
 import { createWorld } from '../three/world.js';
 import { FURNITURE_TYPES, FURNITURE_LABELS, footprint } from '../three/furniture.js';
 import { h, clamp } from '../ui/dom.js';
@@ -20,10 +20,11 @@ const sv = (tag, attrs = {}, ...kids) => {
   return el;
 };
 
-const KEYS = { room: 'rooms', light: 'lights', ac: 'acs', fan: 'fans', remote: 'remotes', furniture: 'furniture', opening: 'openings', scene: 'scenes' };
+const KEYS = { room: 'rooms', light: 'lights', lightGroup: 'lightGroups', ac: 'acs', fan: 'fans', remote: 'remotes', furniture: 'furniture', opening: 'openings', scene: 'scenes' };
 const TITLES = () => ({
   room: L('Rooms', 'Cômodos'),
   light: L('Lights', 'Luzes'),
+  lightGroup: L('Light groups', 'Grupos de luzes'),
   ac: L('Air conditioners', 'Ar-condicionado'),
   fan: L('Ceiling fans', 'Ventiladores'),
   remote: L('IR/RF remotes', 'Controles IR/RF'),
@@ -241,6 +242,7 @@ export async function bootEditor(root) {
   function rowLabel(kind, item) {
     if (kind === 'room') return [item.name || item.id, `${fix(item.rect[2])} × ${fix(item.rect[3])} m`];
     if (kind === 'light') return [item.name || item.id, `${roomName(item.room)} · ${item.type}`];
+    if (kind === 'lightGroup') return [item.name || item.id, `${roomName(item.room)} · ${(item.lightIds || []).length} ${L('lights', 'luzes')}`];
     if (kind === 'ac') return [item.name || item.id, `${roomName(item.room)} · ${item.style === 'window' ? 'window' : item.wall + ' wall'}`];
     if (kind === 'fan') return [item.name || item.id, `${roomName(item.room)} · ${item.levels || 3} vel`];
     if (kind === 'remote') return [item.name || item.id, `${roomName(item.room)} · ${(item.buttons || []).length} btn`];
@@ -278,7 +280,7 @@ export async function bootEditor(root) {
   }
 
   function uniqueId(base) {
-    const ids = new Set([...doc.rooms, ...doc.lights, ...doc.acs, ...doc.fans, ...doc.remotes, ...doc.scenes].map((x) => x.id));
+    const ids = new Set([...doc.rooms, ...doc.lights, ...(doc.lightGroups || []), ...doc.acs, ...doc.fans, ...doc.remotes, ...doc.scenes].map((x) => x.id));
     if (!ids.has(base)) return base;
     for (let i = 2; ; i++) if (!ids.has(`${base}${i}`)) return `${base}${i}`;
   }
@@ -295,6 +297,9 @@ export async function bootEditor(root) {
     } else if (kind === 'light') {
       if (!room) return toast('Add a room first', true);
       list.push({ id: uniqueId(`${room.id}.light`), name: 'New light', room: room.id, type: 'ceiling', pos: freeSpot(room, center), capabilities: [] });
+    } else if (kind === 'lightGroup') {
+      if (!room) return toast(L('Add a room first', 'Adicione um cômodo primeiro'), true);
+      list.push({ id: uniqueId(`${room.id}.group`), name: L('Light group', 'Grupo de luzes'), room: room.id, lightIds: [], hideMembers: true });
     } else if (kind === 'ac') {
       if (!room) return toast('Add a room first', true);
       list.push({ id: uniqueId(`${room.id}.ac`), name: `${room.name} AC`, room: room.id, style: 'split', wall: 'north', pos: [center[0], room.rect[1]], y: 2.2 });
@@ -343,6 +348,9 @@ export async function bootEditor(root) {
       for (const f of doc.fans) {
         if (Array.isArray(f.lightIds)) f.lightIds = f.lightIds.filter((id) => id !== gone.id);
       }
+      for (const g of doc.lightGroups || []) {
+        if (Array.isArray(g.lightIds)) g.lightIds = g.lightIds.filter((id) => id !== gone.id);
+      }
     }
     if (kind === 'room') {
       // Devices cannot outlive their room.
@@ -350,6 +358,10 @@ export async function bootEditor(root) {
       doc.acs = doc.acs.filter((a) => a.room !== gone.id);
       doc.fans = doc.fans.filter((f) => f.room !== gone.id);
       doc.remotes = doc.remotes.filter((r) => r.room !== gone.id);
+      const validLightIds = new Set(doc.lights.map((l) => l.id));
+      doc.lightGroups = (doc.lightGroups || [])
+        .filter((g) => g.room !== gone.id)
+        .map((g) => ({ ...g, lightIds: (g.lightIds || []).filter((id) => validLightIds.has(id)) }));
     }
     if (kind === 'light' || kind === 'ac' || kind === 'room') {
       const ids = new Set([...doc.lights, ...doc.acs].map((d) => d.id));
@@ -741,6 +753,39 @@ export async function bootEditor(root) {
           bind(L('Colour', 'Cor (RGB)'), h('input', { type: 'checkbox' }), { ...cap('color'), event: 'change' })),
         h('p.note', L('Leave all three off for a plain smart plug (on/off only).', 'Deixe os três desmarcados para tomada/interruptor simples (apenas liga/desliga).'))),
       links.deviceSection(item, 'light', linkHooks));
+    } else if (kind === 'lightGroup') {
+      head(item.name || item.id, `id: ${item.id}`);
+      item.lightIds ||= [];
+      const fanByLight = new Map();
+      for (const f of doc.fans) for (const lid of f.lightIds || []) fanByLight.set(lid, f.name || f.id);
+      const toggleMember = (lid) => ({
+        get: () => item.lightIds.includes(lid),
+        set: (on) => {
+          item.lightIds = item.lightIds.filter((x) => x !== lid);
+          if (on) item.lightIds.push(lid);
+        },
+      });
+      nodes.push(section(L('Light group', 'Grupo de luzes'),
+        bind(L('Name', 'Nome'), text(), prop(item, 'name', '')),
+        bind(L('Room', 'Cômodo'), choice(doc.rooms.map((r) => [r.id, r.name || r.id])), { ...prop(item, 'room'), event: 'change' }),
+        h('div.checks',
+          bind(L('Hide individual lights in panel & island', 'Ocultar luzes individuais no painel e na Ilha'), h('input', { type: 'checkbox' }), {
+            get: () => item.hideMembers !== false,
+            set: (v) => { item.hideMembers = v; },
+            event: 'change',
+          }))),
+      section(L(`Lights in this group (${item.lightIds.length})`, `Lâmpadas neste grupo (${item.lightIds.length})`),
+        doc.lights.length
+          ? h('div.checks', doc.lights.map((l) => {
+              const fanName = fanByLight.get(l.id);
+              const label = fanName ? `${l.name} (${roomName(l.room)} · ${fanName})` : `${l.name} (${roomName(l.room)})`;
+              return bind(label, h('input', { type: 'checkbox' }), { ...toggleMember(l.id), event: 'change' });
+            }))
+          : h('p.note', L('Add at least two lights to the home first.', 'Adicione pelo menos duas lâmpadas na casa primeiro.')),
+        h('p.note', L(
+          'Controls all selected lights together (on/off, brightness, white temperature and RGB colour). Individual bulbs remain accessible inside the group detail panel.',
+          'Controla todas as lâmpadas selecionadas juntas (ligar/desligar, brilho, temperatura do branco e cor RGB). Você ainda pode ajustar cada lâmpada individualmente dentro da tela de detalhes do grupo.',
+        ))));
     } else if (kind === 'ac') {
       head(item.name || item.id, `id: ${item.id}`);
       const hasAnyIr = Boolean(item.irButtons && Object.values(item.irButtons).some((a) => a && a.type && a.type !== 'simulated'));
@@ -786,7 +831,17 @@ export async function bootEditor(root) {
         actionPicker('Temperatura +', () => item.irButtons?.tempUp, setAcIr('tempUp')),
         actionPicker('Temperatura -', () => item.irButtons?.tempDown, setAcIr('tempDown')),
         actionPicker('Mudar Modo', () => item.irButtons?.mode, setAcIr('mode')),
-        actionPicker('Velocidade do Fan', () => item.irButtons?.fan, setAcIr('fan'))));
+        actionPicker('Velocidade do Fan', () => item.irButtons?.fan, setAcIr('fan')),
+        h('div.checks',
+          bind(L('Include in "Turn everything off"', 'Incluir no botão "Desligar tudo"'), h('input', { type: 'checkbox' }), {
+            get: () => includeInAllOff('ac', item),
+            set: (v) => { item.includeInAllOff = v; },
+            event: 'change',
+          })),
+        h('p.note', L(
+          'Off by default for single-button toggle IR devices so "All off" never accidentally turns them on when out of sync.',
+          'Desmarcado por padrão em controles de botão único (toggle) para evitar ligar por engano se o estado estiver invertido.',
+        ))));
     } else if (kind === 'fan') {
       head(item.name || item.id, `id: ${item.id}`);
       item.actions ||= {};
@@ -842,12 +897,42 @@ export async function bootEditor(root) {
           })),
         h('div.checks',
           bind('Luz integrada (IR/RF)', h('input', { type: 'checkbox' }), { get: () => item.hasLight !== false, set: (v) => { item.hasLight = v; }, event: 'change' }),
-          bind('Modo exaustor (reverso)', h('input', { type: 'checkbox' }), { get: () => item.hasReverse !== false, set: (v) => { item.hasReverse = v; }, event: 'change' }))),
+          bind('Modo exaustor (reverso)', h('input', { type: 'checkbox' }), { get: () => item.hasReverse !== false, set: (v) => { item.hasReverse = v; }, event: 'change' }),
+          bind(L('Include in "Turn everything off"', 'Incluir no botão "Desligar tudo"'), h('input', { type: 'checkbox' }), {
+            get: () => includeInAllOff('fan', item),
+            set: (v) => { item.includeInAllOff = v; },
+            event: 'change',
+          }))),
       section(`Lâmpadas smart no ventilador (${item.lightIds.length})`,
         doc.lights.length
           ? h('div.checks', doc.lights.map((l) => bind(`${l.name} (${roomName(l.room)})`, h('input', { type: 'checkbox' }), { ...toggleFanSmartLight(l.id), event: 'change' })))
           : h('p.note', 'Nenhuma lâmpada cadastrada ainda. Crie uma abaixo para vincular sua lâmpada Wi-Fi/Smart Life a este ventilador.'),
         h('button.btn.wide', { onclick: addSmartBulbToFan }, icon('plus', 14), 'Adicionar lâmpada smart ao ventilador'),
+        item.lightIds.length >= 2 ? (() => {
+          const existingIdx = (doc.lightGroups || []).findIndex((g) => item.lightIds.every((lid) => (g.lightIds || []).includes(lid)));
+          return h('button.btn.wide', {
+            onclick: () => {
+              if (existingIdx >= 0) {
+                select({ kind: 'lightGroup', index: existingIdx });
+                return;
+              }
+              snapshot();
+              doc.lightGroups ||= [];
+              doc.lightGroups.push({
+                id: uniqueId(`${item.id}.lights`),
+                name: `${item.name} · ${L('Lights', 'Luzes')}`,
+                room: item.room,
+                lightIds: [...item.lightIds],
+                hideMembers: true,
+              });
+              sel = { kind: 'lightGroup', index: doc.lightGroups.length - 1 };
+              touch();
+              toast(L('Light group created for this fan!', 'Grupo de luzes criado para este ventilador!'));
+            },
+          }, icon('group', 14), existingIdx >= 0
+            ? L('Open light group for this fan', 'Abrir grupo de luzes deste ventilador')
+            : L('Group fan lights into one control', 'Agrupar lâmpadas do ventilador em um controle'));
+        })() : null,
         h('p.note', 'Você pode incluir 1 ou mais lâmpadas smart no mesmo ventilador. O globo do ventilador no 3D acompanha a cor/brilho delas e o botão de luz controla todas juntas.')),
       section('Position, m',
         row(bind('X', number(), { ...at(item, 'pos', 0), parse: parseNum }), bind('Z', number(), { ...at(item, 'pos', 1), parse: parseNum })),
@@ -888,7 +973,12 @@ export async function bootEditor(root) {
         row(bind('Room', choice(doc.rooms.map((r) => [r.id, r.name || r.id])), { ...prop(item, 'room'), event: 'change' }),
           bind('Icon', choice(REMOTE_ICONS), { ...prop(item, 'icon', 'remote'), event: 'change' })),
         h('div.checks',
-          bind('Botão Liga / Desliga', h('input', { type: 'checkbox' }), { get: () => item.hasPower !== false, set: (v) => { item.hasPower = v; }, event: 'change' }))),
+          bind('Botão Liga / Desliga', h('input', { type: 'checkbox' }), { get: () => item.hasPower !== false, set: (v) => { item.hasPower = v; }, event: 'change' }),
+          item.hasPower !== false ? bind(L('Include in "Turn everything off"', 'Incluir no botão "Desligar tudo"'), h('input', { type: 'checkbox' }), {
+            get: () => includeInAllOff('remote', item),
+            set: (v) => { item.includeInAllOff = v; },
+            event: 'change',
+          }) : null)),
       section('Position, m',
         row(bind('X', number(), { ...at(item, 'pos', 0), parse: parseNum }), bind('Z', number(), { ...at(item, 'pos', 1), parse: parseNum })),
         bind('Height, m', number(), { ...prop(item, 'y', 0.85), parse: parseNum })),

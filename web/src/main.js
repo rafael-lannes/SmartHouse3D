@@ -1,4 +1,4 @@
-import { loadRawConfig, normalize, isLinked } from './config.js';
+import { loadRawConfig, normalize, isLinked, groupForLight } from './config.js';
 import { createStore } from './store.js';
 import { createWorld } from './three/world.js';
 import { createPanel } from './ui/panel.js';
@@ -79,7 +79,12 @@ async function boot() {
       onHover: panel.showTooltip,
       onPick(target) {
         if (!target) return;
-        if (target.kind === 'light') { haptic('light'); store.toggleLight(target.id); }
+        if (target.kind === 'light') {
+          haptic('light');
+          const grp = groupForLight(config, target.id);
+          if (grp) store.toggleLights(grp.lightIds);
+          else store.toggleLight(target.id);
+        }
         else if (target.kind === 'ac' || target.kind === 'fan' || target.kind === 'remote') panel.openSheet(target);
         else if (target.kind === 'room') panel.selectRoom(target.id);
       },
@@ -139,6 +144,7 @@ async function boot() {
     if (store.acCfg.has(id)) panel.openSheet({ kind: 'ac', id });
     else if (store.fanCfg.has(id)) panel.openSheet({ kind: 'fan', id });
     else if (store.remoteCfg.has(id)) panel.openSheet({ kind: 'remote', id });
+    else if (store.lightGroupCfg.has(id)) panel.openSheet({ kind: 'lightGroup', id });
     else if (store.lightCfg.has(id)) panel.openSheet({ kind: 'light', id });
     else if (config.rooms.some((r) => r.id === id)) { panel.closeSheet(); panel.selectRoom(id); }
   };

@@ -398,7 +398,13 @@ html.native .card { width: auto; height: auto; box-shadow:
 .tile.ac.on .bubble { color: #06162c; }
 
 .tile-text { flex: 1; min-width: 0; }
-.tile-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
+.unconfirmed-dot {
+  flex: none;
+  width: 7px; height: 7px; border-radius: 50%;
+  background: #f5b942;
+  box-shadow: 0 0 8px rgba(245, 185, 66, 0.85);
+}
 .tile-sub { margin-top: 2px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .tile.on .tile-sub { color: color-mix(in srgb, var(--c) 55%, #fff); }
 
@@ -453,6 +459,17 @@ html.native .card { width: auto; height: auto; box-shadow:
 
 .big-spacer { flex: 1; }
 .fan-bulbs { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; max-height: 140px; overflow-y: auto; }
+.fan-bulbs.compact { max-height: 108px; }
+.group-action-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 9px; border-radius: 999px;
+  font-size: 11px; font-weight: 600;
+  color: #ffe2a8; background: rgba(255, 212, 128, 0.14);
+  border: 1px solid rgba(255, 212, 128, 0.34);
+  transition: background 160ms, border-color 160ms, transform 120ms;
+}
+.group-action-btn:hover { background: rgba(255, 212, 128, 0.24); border-color: rgba(255, 212, 128, 0.55); }
+.group-action-btn:active { transform: scale(0.96); }
 .fan-bulb {
   display: flex; align-items: center; gap: 10px;
   padding: 9px 11px; border-radius: 13px; cursor: pointer;
@@ -603,7 +620,8 @@ html.native .card { width: auto; height: auto; box-shadow:
 
 /* ---------- sheets ---------- */
 
-.sheet { padding: 0 20px 18px; }
+.sheet { padding: 0 20px 18px; overflow-y: auto; scrollbar-width: none; }
+.sheet::-webkit-scrollbar { display: none; }
 
 .sheet-head { display: flex; align-items: center; gap: 10px; flex: none; }
 .sheet-title { flex: 1; min-width: 0; }

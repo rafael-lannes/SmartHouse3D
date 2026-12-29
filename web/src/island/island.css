@@ -140,6 +140,13 @@ html.mode-island #app { display: block; padding: 0; height: 100%; }
   color: var(--muted);
 }
 .isle-title { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; }
+.chip-name { display: flex; align-items: center; gap: 5px; }
+.unconfirmed-dot {
+  flex: none;
+  width: 6px; height: 6px; border-radius: 50%;
+  background: #f5b942;
+  box-shadow: 0 0 7px rgba(245, 185, 66, 0.85);
+}
 .isle-title b { color: var(--text); font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .isle-badge { color: color-mix(in srgb, var(--mood) 40%, #fff); display: grid; }
 .isle-right { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
